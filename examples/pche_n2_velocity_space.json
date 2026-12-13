@@ -1,0 +1,16 @@
+{
+  "parameters": [
+    {
+      "field": "hot.inlet_velocity_m_s",
+      "unit": "m/s",
+      "lower": 0.08568457801106093,
+      "upper": 0.17136915602212185
+    },
+    {
+      "field": "cold.inlet_velocity_m_s",
+      "unit": "m/s",
+      "lower": 0.05696232595009252,
+      "upper": 0.11392465190018504
+    }
+  ]
+}

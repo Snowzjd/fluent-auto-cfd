@@ -1,0 +1,25 @@
+{
+  "parameters": [
+    {"field":"hot.inlet_velocity_m_s","unit":"m/s","lower":0.04,"upper":0.06},
+    {"field":"cold.inlet_velocity_m_s","unit":"m/s","lower":0.04,"upper":0.06}
+  ],
+  "rows": [
+    {"hot.inlet_velocity_m_s":0.0425,"cold.inlet_velocity_m_s":0.0425},
+    {"hot.inlet_velocity_m_s":0.0425,"cold.inlet_velocity_m_s":0.0475},
+    {"hot.inlet_velocity_m_s":0.0425,"cold.inlet_velocity_m_s":0.0525},
+    {"hot.inlet_velocity_m_s":0.0425,"cold.inlet_velocity_m_s":0.0575},
+    {"hot.inlet_velocity_m_s":0.0475,"cold.inlet_velocity_m_s":0.0425},
+    {"hot.inlet_velocity_m_s":0.0475,"cold.inlet_velocity_m_s":0.0475},
+    {"hot.inlet_velocity_m_s":0.0475,"cold.inlet_velocity_m_s":0.0525},
+    {"hot.inlet_velocity_m_s":0.0475,"cold.inlet_velocity_m_s":0.0575},
+    {"hot.inlet_velocity_m_s":0.0525,"cold.inlet_velocity_m_s":0.0425},
+    {"hot.inlet_velocity_m_s":0.0525,"cold.inlet_velocity_m_s":0.0475},
+    {"hot.inlet_velocity_m_s":0.0525,"cold.inlet_velocity_m_s":0.0525},
+    {"hot.inlet_velocity_m_s":0.0525,"cold.inlet_velocity_m_s":0.0575},
+    {"hot.inlet_velocity_m_s":0.0575,"cold.inlet_velocity_m_s":0.0425},
+    {"hot.inlet_velocity_m_s":0.0575,"cold.inlet_velocity_m_s":0.0475},
+    {"hot.inlet_velocity_m_s":0.0575,"cold.inlet_velocity_m_s":0.0525},
+    {"hot.inlet_velocity_m_s":0.0575,"cold.inlet_velocity_m_s":0.0575}
+  ],
+  "feasible": [true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true]
+}

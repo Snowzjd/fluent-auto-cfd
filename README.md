@@ -1,0 +1,84 @@
+# Fluent Auto CFD
+
+[Release v0.1.0](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [Skill](fluent-auto-cfd/SKILL.md)
+
+A Windows command-line tool and Codex Skill for three-domain conjugate heat transfer (CHT). It checks an existing Fluent mesh, configures Ansys Fluent 2022 R1, monitors the solve and independently reopens Case/Data. You can validate example configurations without a solver. Native runs require your own matching mesh, Fluent installation and Solver license.
+
+## Installation
+
+Use 64-bit Python 3.12 on Windows. For the standalone CLI, clone this repository and run the following in PowerShell from its root. The first example checks a water–aluminum configuration only.
+
+```powershell
+python -m pip install -r requirements.txt
+$cli = 'fluent-auto-cfd/scripts/auto_cfd.py'
+python -B $cli config validate examples/double_pipe_cht.yaml --require-v221
+python -B $cli discover
+```
+
+For Codex, download the [Skill ZIP](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip) and its [checksum](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip.sha256) to the same directory. From that directory, use the Python environment available to Codex.
+
+```powershell
+$zip = 'fluent-auto-cfd-v0.1.0.zip'
+$expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+$homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
+$skills = Join-Path $homeDir 'skills'
+$skill = Join-Path $skills 'fluent-auto-cfd'
+if (Test-Path $skill) { throw 'Review the existing installation before upgrading.' }
+Expand-Archive -LiteralPath $zip -DestinationPath $skills
+python -m pip install -r "$skill/requirements.txt"
+python -B "$skill/scripts/auto_cfd.py" config validate "$skill/examples/double_pipe_cht.yaml" --require-v221
+```
+
+Start a new Codex session and ask `$fluent-auto-cfd` to validate your configuration offline. The release ZIP contains a single Skill folder. The GitHub source archive includes the tests and additional analysis scripts. In the installed folder, use `scripts/auto_cfd.py` and `examples/` directly.
+
+## 使用说明
+
+从已有 Fluent MSH 或 MSH.H5 开始。网格可来自任意满足输入要求的工具，包括 [Auto Meshing](https://github.com/Snowzjd/auto-meshing)。建模、网格生成与修复由上游负责。本项目可独立运行。
+
+| 要做的事 | 入口与适用条件 |
+|---|---|
+| 定义工况 | [配置与运行](fluent-auto-cfd/references/execution.md)介绍材料、边界、质量门槛、瞬态和独立复开。[双管示例](fluent-auto-cfd/references/double-pipe.md)说明固定基线。 |
+| 分析结果 | [归档复核与工程分析](fluent-auto-cfd/references/analysis.md)涵盖原生报告、守恒、压降、温度、换热和条件 GCI。 |
+| 规划多工况 | [批量与预测](fluent-auto-cfd/references/batch.md)涵盖串行调度、DOE、代理预测和候选验证。建议与预测均需独立复核。 |
+
+### 从配置到求解
+
+源码仓库中的 `examples/` 为工况示例。没有附带真实网格、Case/Data 或实验结果。复制示例后，按实际交付重填 SHA-256、单元数、尺寸、端口面积、Zone、流固界面、材料和边界条件，并核对质量与守恒要求。不得直接将示例绑定到无关网格。
+
+```powershell
+$cli = 'fluent-auto-cfd/scripts/auto_cfd.py'
+$case = '.\work\case.yaml'
+$mesh = '.\work\mesh.msh.h5'
+$out = '.\runs'
+python -B $cli config validate $case --require-v221
+if ($LASTEXITCODE -ne 0) { throw 'Invalid case' }
+python -B $cli preflight --mesh $mesh --case $case --out-root $out
+```
+
+确认预检通过、工况正确、有权使用 Solver 并允许本次计算后，单独执行下列命令。使用可信的本地输入。实际签出许可由运行记录确认。
+
+```powershell
+python -B $cli simulate --mesh $mesh --case $case --out-root $out
+```
+
+自动化基线为 Windows 上的 V221 Build 10213、Journal/TUI、`3ddp -g -t1`。检查命令退出码及各关卡，使用 `python -B $cli verify $run` 复核已验收的运行目录。重复性检查需要独立冷启动。样例回归不证明网格无关性、实验精度或任意几何适用性。
+
+### 可选能力
+
+- **变物性氮**仅限规定的 5 MPa 等压表和温压包络。公开包不含 REFPROP 数值表。在源码或安装后的 Skill 根目录执行 `python -B tools/prepare_nitrogen.py --refprop-root "<REFPROP 9.1 安装目录>"`，使用自行授权的 Windows x64 安装。再加 `--check` 核验。生成物仅在本地使用，缺表时该分支停止。
+- **后处理与分析**按需使用 `requirements-post.txt`。完整场读取还核验 VTK/HDF5 二进制身份，版本号相同也可能无法使用。请保留原生报告，勿跳过二进制校验。独立 GCI、补细及轨迹分析工具位于源码的 `tools/`。
+- **后续范围**包括新版 PyFluent 适配、多席并发和 MCP。当前智能诊断按已有证据与规则给出建议，不自动更改物理问题。
+
+## Offline tests
+
+From the source checkout, use a clean environment without local archive overrides. Missing optional fixtures are reported as skips. Tests do not launch Fluent.
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -B -m pytest -q -p no:cacheprovider --tb=short tests -rs
+```
+
+Please remove machine names, local paths, license details, proprietary meshes and logs from issue reports. Include the command, a minimal shareable input and the observed error.
+
+See [release notes](CHANGELOG.md) and [third-party notices](NOTICE). Ansys Fluent and NIST REFPROP are separately licensed products.

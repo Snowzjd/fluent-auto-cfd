@@ -1,0 +1,41 @@
+# Software regression on a short, four-layer axial grid. No experimental validation.
+schema_version: fluent-auto-cfd/cht-v2
+template: water-aluminum
+name: MC-CHT-CHECKPOINT
+purpose: regression
+mesh:
+  sha256: 1bdc27c075b9cef5a14d87cb767c3213324ef6d89a6b3e96b20e1ab8e80ef04e
+  solver_length_unit: m
+  cell_count: 6320
+  extents_m: {x: [0, 0.00024], y: [0, 0.0012], z: [0, 0.00258]}
+  min_orthogonal_quality: 0.65
+  max_equivolume_skew: 0.55
+  periodic_translation_m: [0, 0.0012, 0]
+zones:
+  hot: {cell: hot_fluid, inlet: hot_fluid_inlet, outlet: hot_fluid_outlet, wall: hot_fluid_interface, shadow: hot_fluid_interface-shadow}
+  cold: {cell: cold_fluid, inlet: cold_fluid_inlet, outlet: cold_fluid_outlet, wall: cold_fluid_interface, shadow: cold_fluid_interface-shadow}
+  solid: solid_wall
+  insulated: [exterior:solid_wall, walls_cold_fluid, walls_hot_fluid]
+  periodic: [cold_span_minus]
+hot:
+  axis: +x
+  inlet_velocity_m_s: 0.05
+  inlet_temperature_k: 313.15
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 313.15
+  initial_temperature_k: 313.15
+  inlet_area_m2: 1.44e-6
+  flow_length_m: 0.00024
+cold:
+  axis: +x
+  inlet_velocity_m_s: 0.05
+  inlet_temperature_k: 293.15
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 293.15
+  initial_temperature_k: 293.15
+  inlet_area_m2: 1.44e-6
+  flow_length_m: 0.00024
+physics: {arrangement: co-current, solid_initial_temperature_k: 303.15}
+# Native heat rates include non-advective contributions. Keep the discrepancy visible.
+criteria: {advective_check: diagnostic}
+control: {mode: steady, first_order_iterations: 100, second_order_iterations: 300, report_every: 10, checkpoint_every: 200}

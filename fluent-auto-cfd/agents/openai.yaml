@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fluent 自动仿真与智能分析"
+  short_description: "检查 Fluent 网格，运行共轭传热算例，核对收敛、守恒与工程指标"
+  default_prompt: "请用 $fluent-auto-cfd 先离线核对已有网格或计算归档，说明适用工况、可执行步骤及验收证据。"

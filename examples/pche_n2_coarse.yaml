@@ -1,0 +1,42 @@
+# PCHE numerical regression. 5 MPa at both outlets. 12 kg/(m^2 s) in each channel.
+# The archived ICAD/Auto Meshing handoff binds the geometry and grid.
+schema_version: fluent-auto-cfd/cht-v2
+template: scn2-ss316
+name: PCHE-N2-COARSE
+purpose: regression
+mesh:
+  sha256: 7b31d2709ec84d8c3cd87816a521d041bd36ba5d6cb8c2317476e3c0a9892565
+  solver_length_unit: m
+  cell_count: 8640
+  extents_m: {x: [0, 0.03], y: [0, 0.0018], z: [0, 0.0032]}
+  min_orthogonal_quality: 0.90
+  max_equivolume_skew: 0.20
+  max_aspect_ratio: 6
+zones:
+  hot: {cell: hot_fluid, inlet: hot_fluid_inlet, outlet: hot_fluid_outlet, wall: hot_fluid_interface, shadow: hot_fluid_interface-shadow}
+  cold: {cell: cold_fluid, inlet: cold_fluid_inlet, outlet: cold_fluid_outlet, wall: cold_fluid_interface, shadow: cold_fluid_interface-shadow}
+  solid: solid_wall
+  insulated: [exterior:solid_wall]
+  periodic: []
+hot:
+  axis: +x
+  inlet_velocity_m_s: 0.12852686701659
+  inlet_temperature_k: 200
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 200
+  initial_temperature_k: 200
+  inlet_area_m2: 1.0e-6
+  hydraulic_diameter_m: 0.001
+  flow_length_m: 0.03
+cold:
+  axis: -x
+  inlet_velocity_m_s: 0.085443488925139
+  inlet_temperature_k: 160
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 160
+  initial_temperature_k: 160
+  inlet_area_m2: 1.0e-6
+  hydraulic_diameter_m: 0.001
+  flow_length_m: 0.03
+physics: {arrangement: counter-current, solid_initial_temperature_k: 180}
+control: {mode: steady, first_order_iterations: 100, second_order_iterations: 400, report_every: 10}

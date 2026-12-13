@@ -1,0 +1,18 @@
+units: SI
+numerics:
+  coupling: SIMPLE
+  pressure: second-order
+  momentum: second-order-upwind
+  energy: second-order-upwind
+  initial_gauge_pressure_pa: 0.0
+  initial_velocity_m_s: 0.0
+criteria:
+  residuals: {continuity: 1e-5, x_velocity: 1e-5, y_velocity: 1e-5, z_velocity: 1e-5, energy: 1e-8}
+  residual_window: 10
+  stability_samples: 6
+  mass_imbalance: 0.0001
+  energy_imbalance: 0.01
+  relative_range: 0.005
+  temperature_range_k: 0.01
+  wall_duty_mismatch: 0.01
+  require_positive_pressure_drop: true

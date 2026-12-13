@@ -1,0 +1,20 @@
+# Fluent Auto CFD v0.1.0
+
+**2026-12-13 · First public release · Apache-2.0**
+
+Windows CLI and Codex Skill for three-domain conjugate heat transfer with Ansys Fluent 2022 R1. Start with a Fluent mesh and a validated case definition. The release ZIP is the installable Skill. The source tree also contains offline tests and separate PCHE analysis tools.
+
+## 本版可以做什么
+
+- 用 YAML 或 JSON 定义工况，核对网格身份、Zone、材料和适配器范围。通过 V221 Journal/TUI 串行求解，保存 Case/Data，独立复开并核对结果。
+- 分别检查残差、物理量稳定性和守恒。支持稳态回归与受限的水铝短瞬态，记录失败现场和检查点。
+- 从原生报告提取压降、换热量和能量收支。按适用条件输出传热与阻力指标，提供三网格 GCI 数据交付、离线报告和诊断。
+- 支持串行扫描、DOE、敏感性分析、代理预测和候选回算核对。预测与诊断建议不自动触发求解。
+
+## 使用限制
+
+- 原生计算需另备兼容的 V221 Solver、有效授权及匹配网格。公开示例仅含配置，未附研究原档、商业软件或 REFPROP 数据表。5 MPa 氮分支需先用获授权的 REFPROP 9.1 在本机生成并核验模板。
+- 完整场读取受 Windows 二进制版本和身份校验限制。离线测试、自动化回归、网格无关性与实验验证应分别报告。
+- 本版暂不提供新版 PyFluent 执行、多席并发或 MCP 接入。
+
+下载 `fluent-auto-cfd-v0.1.0.zip` 和同名 `.sha256` 文件，核对 SHA-256 后解压。安装方法见 [README](https://github.com/Snowzjd/fluent-auto-cfd/tree/v0.1.0#installation)。

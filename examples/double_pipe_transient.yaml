@@ -1,0 +1,42 @@
+# Short physical-time test. Does not assess statistical stationarity.
+schema_version: fluent-auto-cfd/cht-v2
+template: water-aluminum
+name: DOUBLE-PIPE-TRANSIENT
+purpose: time-advance-check
+mesh:
+  sha256: 46a515d0046b8a97e113948bf489c202114e41fa17273b4438e1cfae5bac9948
+  solver_length_unit: m
+  cell_count: 47360
+  extents_m: {x: [-0.008, 0.008], y: [-0.008, 0.008], z: [0, 0.02]}
+  min_orthogonal_quality: 0.15
+  max_equivolume_skew: 0.85
+zones:
+  hot: {cell: inner_fluid, inlet: inner_fluid_inlet, outlet: inner_fluid_outlet, wall: inner_tube_interface, shadow: inner_tube_interface-shadow}
+  cold: {cell: annulus_fluid, inlet: annulus_fluid_inlet, outlet: annulus_fluid_outlet, wall: outer_tube_interface, shadow: outer_tube_interface-shadow}
+  solid: tube_wall
+  insulated: [walls_annulus_fluid, exterior:tube_wall]
+  periodic: []
+hot:
+  axis: +z
+  inlet_velocity_m_s: 0.05
+  inlet_temperature_k: 313.15
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 313.15
+  initial_temperature_k: 313.15
+  inlet_area_m2: 5.01847758487e-05
+  hydraulic_diameter_m: 0.008
+  flow_length_m: 0.02
+cold:
+  axis: +z
+  inlet_velocity_m_s: 0.05
+  inlet_temperature_k: 293.15
+  outlet_gauge_pressure_pa: 0
+  backflow_temperature_k: 293.15
+  initial_temperature_k: 293.15
+  inlet_area_m2: 0.000122325391131
+  hydraulic_diameter_m: 0.006
+  flow_length_m: 0.02
+physics: {arrangement: co-current, solid_initial_temperature_k: 303.15}
+# Avoid the observed V221 inlet residual floor. Keep second-order pressure and the original tolerances.
+numerics: {inlet_pressure_extrapolation: false}
+control: {mode: transient, scheme: first-order-implicit, time_step_s: 0.001, steps: 3, inner_iterations: 160}

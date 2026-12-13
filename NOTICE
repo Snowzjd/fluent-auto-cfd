@@ -1,0 +1,13 @@
+Fluent Auto CFD
+Copyright 2026 Snowzjd and contributors
+
+This independent project is not affiliated with or endorsed by Ansys, Inc.
+or NIST. Ansys Fluent and NIST REFPROP are separate products. Their names
+identify supported interfaces. No rights to third-party software or data
+are granted by the Apache License for this project.
+
+The optional local nitrogen preparation tool uses a licensed installation
+of NIST REFPROP 9.1. Stainless steel correlations use the NIST Cryogenic
+Material Properties reference for 316 stainless steel:
+https://trc.nist.gov/cryogenics/materials/316Stainless/316Stainless_rev.htm
+Grid convergence methodology: Celik et al. (2008), DOI 10.1115/1.2960953.

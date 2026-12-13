@@ -1,0 +1,1300 @@
+{
+  "parameters": [
+    {
+      "field": "hot.inlet_velocity_m_s",
+      "unit": "m/s",
+      "lower": 0.08568457801106093,
+      "upper": 0.17136915602212185
+    },
+    {
+      "field": "cold.inlet_velocity_m_s",
+      "unit": "m/s",
+      "lower": 0.05696232595009252,
+      "upper": 0.11392465190018504
+    }
+  ],
+  "rows": [
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.08836222107390658,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09371750719959789,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.09907279332528919,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10442807945098051,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.10978336557667182,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.11513865170236312,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12049393782805443,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.12584922395374573,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13120451007943704,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.13655979620512834,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14191508233081965,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.14727036845651098,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.15262565458220229,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1579809407078936,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1633362268335849,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.058742398636032915
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.06230254400791369
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.06586268937979448
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.06942283475167525
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.07298298012355604
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.07654312549543682
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.08010327086731761
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.08366341623919839
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.08722356161107918
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.09078370698295996
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.09434385235484073
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.09790399772672152
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.1014641430986023
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.10502428847048309
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.10858443384236387
+    },
+    {
+      "hot.inlet_velocity_m_s": 0.1686915129592762,
+      "cold.inlet_velocity_m_s": 0.11214457921424464
+    }
+  ],
+  "feasible": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

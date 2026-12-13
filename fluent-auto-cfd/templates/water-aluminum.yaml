@@ -1,0 +1,25 @@
+# These are the V221 water/aluminum regression constants, in SI.
+physics:
+  model: conjugate-heat-transfer
+  formulation: pressure-based
+  energy: true
+  viscous: laminar
+  operating_pressure_pa: 101325.0
+  gravity: false
+  exterior_heat_flux_w_m2: 0.0
+materials:
+  fluid:
+    kind: fluid
+    fluent_name: water-liquid
+    density_kg_m3: 998.2
+    specific_heat_j_kg_k: 4182.0
+    thermal_conductivity_w_m_k: 0.6
+    dynamic_viscosity_pa_s: 0.001003
+    source: DOUBLE-PIPE-CHT baseline (physics/case.py)
+  solid:
+    kind: solid
+    fluent_name: aluminum
+    density_kg_m3: 2719.0
+    specific_heat_j_kg_k: 871.0
+    thermal_conductivity_w_m_k: 202.4
+    source: DOUBLE-PIPE-CHT baseline (physics/case.py)

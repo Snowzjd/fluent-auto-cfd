@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>三域截面 · Fluent CFD</title>
+<style>
+:root{color-scheme:light;--fg:#112d3c;--muted:#536c78;--line:#d6e2e6;--teal:#08695e;--pale:#e0f2ed;--warn:#993f1e;--paper:#fff;--accent:#0a7267}
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:var(--fg);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1420px,100% - 64px);margin:24px auto 36px}a{color:var(--teal);text-underline-offset:3px}
+header,.flex,nav,.legend,.row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}header{justify-content:space-between;margin:0 0 14px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3.1vw,36px);font-weight:680;letter-spacing:.02em}h2{font-size:18px}h3{font-size:15px}
+.small,small,.subtitle{font-size:12px;color:var(--muted)}.eyebrow{letter-spacing:.16em;font-size:11px;font-weight:700;color:var(--teal)}.subtitle{margin-top:2px;overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;gap:6px;background:#dcf3e9;color:#115745;border-radius:6px;padding:7px 11px;font-weight:600;font-size:13px}.warning{background:#ffebd9;color:var(--warn)}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:12px;min-width:0;padding:17px 19px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,335px);gap:14px;margin:14px 0}
+aside{display:flex;flex-direction:column;gap:12px;min-width:0}.row,.legend{justify-content:space-between}.row{padding:4px 0}.small{line-height:1.65}
+button,select{font:inherit;cursor:pointer;border-radius:7px;background:white;color:var(--fg);border:1px solid #c7d7dc;padding:7px 12px;font-size:13px;font-weight:600}
+button:hover,select:hover{border-color:var(--teal);color:var(--teal)}button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #68afef;outline-offset:2px}
+input{accent-color:var(--teal)}label{cursor:pointer}nav{justify-content:space-between;gap:16px}nav.box{padding:12px 17px}.tabs{display:flex;gap:5px;flex-wrap:wrap}
+.canvas-panel{display:flex;flex-direction:column;gap:6px}canvas{display:block;width:100%;height:clamp(375px,57vh,680px);min-height:0;cursor:crosshair;touch-action:pan-y;background:#fafcfd;border-radius:6px}
+.legend{margin:6px auto 0;max-width:680px;width:100%;gap:8px;font-size:12px}.bar{flex:1;border-radius:4px;height:12px;min-width:50px}.keys{text-align:center;font-size:13px;color:var(--muted)}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}.dd{padding:9px 0;border-top:1px solid var(--line);margin-top:7px}
+.dd:last-child{padding-bottom:0}.dd strong{font-size:15px}.dd .row{padding:2px 0}.dd .row span:last-child{text-align:right;overflow-wrap:anywhere}
+#pick{font-family:Consolas,"Segoe UI",monospace;font-size:13px;margin-top:8px;min-height:100px}
+.explain{padding:10px 13px;border-radius:7px;background:#edf6f6;margin-top:10px;color:#365c60;font-size:12px}.explain.bad{color:#823b1c;background:#fff2e6}
+section{margin:12px 0}section.box{overflow:hidden}.scroll{overflow-x:auto;margin-top:9px}table{border-collapse:collapse;width:100%;font-size:13px;text-align:right;white-space:nowrap}
+th,td{padding:8px 10px;border-bottom:1px solid #e6edf0}th{background:#f1f6f7;color:var(--muted);font-weight:600}td:first-child,th:first-child{text-align:left}tr:last-child td{border-bottom:none}
+tr.bad td{color:#8c3419;background:#fff4eb}summary{cursor:pointer;font-size:15px;font-weight:600}
+code{overflow-wrap:anywhere}details p{margin-top:8px}footer{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+@media(max-width:960px){main{width:calc(100% - 28px);margin:15px auto}.layout{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr}canvas{height:min(72vw,590px)}}
+@media(max-width:610px){main{width:calc(100% - 20px)}.box,nav.box{padding:12px}aside{display:flex}button,select{padding:6px 8px}nav{gap:10px}.layout{gap:10px}canvas{height:94vw}.tabs{gap:4px}.small{font-size:12px}}
+@media print{main{width:100%;margin:0}nav,footer{display:none}.layout{grid-template-columns:1fr 250px}canvas{height:400px}.box{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><div><div class="eyebrow">FLUENT CFD　 /　 CELL SECTIONS</div><h1>三域截面</h1><p class="subtitle" id="sub"></p></div>
+<div class="flex"><span class="status" id="verdict"></span><span class="status" id="agreement"></span></div></header>
+<nav class="box" aria-label="截面和物理量"><div id="tabs" class="tabs"></div>
+<div class="flex"><label for="plane">截面</label><select id="plane"></select><!-- SCN2_BEGIN --><label for="domain">计算域</label><select id="domain"><option value="-1">全部</option><option value="0">热侧</option><option value="1">冷侧</option><option value="2">固体</option></select><!-- SCN2_END --><label class="small"><input type="checkbox" id="mesh"> 单元边界</label></div></nav>
+<div class="layout"><div class="box canvas-panel">
+<div class="row"><h2 id="plotTitle"></h2><span id="planeTitle" class="small"></span></div>
+<canvas id="plot" aria-label="取自原始单元的平面场图">请在支持 Canvas 的浏览器中打开。下方表格含原始截面统计。</canvas>
+<div class="legend" id="legend"><b id="low"></b><div class="bar" id="bar"></div><b id="high"></b><span id="units"></span></div>
+<div class="keys" id="key"></div><p class="small">所有截面共用色标和几何比例。水平与竖直坐标采用全局正方向，长度单位为 mm。未对单元值进行平滑。</p>
+</div>
+<aside><div class="box"><h2>分域读数</h2><p class="small">静温与表压按截面面积加权</p><div id="domains"></div></div>
+<div class="box"><div class="row"><h2>单元探针</h2><button id="clear" type="button">清除</button></div>
+<p class="small" id="hint">移到截面查看原始单元，单击可固定读数。</p><div id="pick" aria-live="polite"></div>
+<p class="small">单元编号为本次归档的一基 CFF ID。固体不赋予流体压力或速度。</p></div></aside></div>
+<section class="box"><h2>沿全局坐标的截面统计</h2><div class="scroll"><table><thead><tr>
+<th>切面 / 分区</th><th>单元数</th><th>面积 mm²</th><th>均温 K</th><th>温度标准差 K</th><th>表压 Pa</th><th>速率 m/s</th><th>逆向面积</th>
+</tr></thead><tbody id="stats"></tbody></table></div>
+<p class="small">顺流分量按各自入口的名义流向取正。逆向面积是该分量小于零的流体截面积占比，不能代替出口回流质量、回流体积或停滞区判定。</p>
+<div id="note" class="explain"></div></section>
+<section class="box" id="nativeBox"><details id="nativeOpen"><summary id="nativeTitle"></summary>
+<p class="small">原生等值面与离线多边形分别构建。面积和表压相对差上限均为 0.1%，近零表压允许 10⁻¹⁰ Pa，静温绝对差上限为 0.01 K。截面比较不改变原始验收结论。</p>
+<div class="scroll"><table><thead><tr><th>位置 / 分区</th><th>统计项</th><th>离线</th><th>原生</th><th>绝对差</th><th>容限</th><th>日志行</th><th>对照</th></tr></thead><tbody id="check"></tbody></table></div>
+</details></section>
+<section class="box"><details><summary>文件身份与适用范围</summary><p id="provenance" class="small"></p></details></section>
+<footer class="small"><span>离线诊断 · 仅显示最终保存状态 · 计算结论以原始验收记录为准</span>
+<div class="flex"><a href="cells.csv">逐单元 CSV</a><a href="sections.json">截面数据</a><a href="map-manifest.json">报告清单</a></div></footer>
+</main><script id="source" type="application/json">__CFD_MAP_DATA__</script>
+<script>
+"use strict";
+const {metadata:m,values:layers}=JSON.parse(document.getElementById('source').textContent);
+const el=id=>document.getElementById(id), txt=(id,t)=>{el(id).textContent=t};
+const roles=['hot','cold','solid'],labels=['热侧','冷侧','固体'],colors=['#c75b32','#176ca0','#75828f'];
+const fields=[['静温','K',2],['静表压','Pa',3],['速度大小','m/s',4],['顺流分量','m/s',5],['区域','',1]];
+const fmt=(v,k=6)=>v==null?'—':Number(v.toPrecision(k)).toString();
+const names=o=>labels[roles.indexOf(o)];
+const planes=m.planes, ref=m.native_reference, axis=m.axis.toUpperCase();
+const stamp=m.source_status==='passed';
+txt('sub',m.run_id+'　·　'+m.iteration+' 次迭代　·　'+m.cell_count.toLocaleString('en-US')+' 个单元');
+txt('verdict',stamp?'原算例 G4 通过':'原算例 G3 未通过');
+txt('agreement',!ref?'仅离线切面':ref.passed?'截面对照通过 '+ref.values_checked+' 项':'截面对照存在偏差');
+if(!stamp)el('verdict').classList.add('warning');
+if(!ref||!ref.passed)el('agreement').classList.add('warning');
+const warn=stamp?'截面均值用于观察沿程变化。入口与出口工程量应查阅原生口面报告。':'本页只用于定位异常。原始 G3 未通过，不能据此签发性能或判断设备设计。未通过项 '+m.failed_checks.join('、');
+txt('note',warn);if(!stamp)el('note').classList.add('bad');
+const c=el('plot'),ctx=c.getContext('2d'),select=el('plane');
+const nativeColors=['#294389','#207eaa','#24ad9b','#b8da75','#fee085','#ec853c','#aa2d29'];
+const diverge=['#3c4395','#5d93c5','#f3f4e8','#e89662','#ab3029'];
+let plane=0, field=0, lock=false, shapes=[],active=null;
+/* SCN2_BEGIN */let domainFilter=-1;
+const visibleDomain=i=>domainFilter===-1||domainFilter===i;
+/* SCN2_END */
+const spectra=fields.slice(0,4).map(([label,unit,i])=>{
+ let lo=Infinity,hi=-Infinity;
+ for(const layer of layers)for(const r of layer)if(r[i]!=null){lo=Math.min(lo,r[i]);hi=Math.max(hi,r[i])}
+ if(!Number.isFinite(lo))return null;
+ if(i===5){hi=Math.max(Math.abs(lo),Math.abs(hi));lo=-hi}
+ const pal=i===5?diverge:nativeColors;
+ return {lo,hi,pal,rgb:pal.map(s=>[1,3,5].map(n=>parseInt(s.slice(n,n+2),16)))};
+});
+function shade(row){
+ if(field===4)return colors[row[1]];
+ const s=spectra[field],v=row[fields[field][2]];
+ if(!s||v==null)return '#dfe5e7';
+ const f=(s.hi===s.lo ? .5 : (v-s.lo)/(s.hi-s.lo))*(s.rgb.length-1),a=Math.max(0,Math.min(Math.floor(f),s.rgb.length-2)),w=f-a;
+ return 'rgb('+s.rgb[a].map((n,k)=>Math.round(n*(1-w)+w*s.rgb[a+1][k])).join(',')+')';
+}
+function row(parent,label,value){
+ let r=document.createElement('div');r.className='row';
+ for(const item of [label,value]){let t=document.createElement('span');t.textContent=item;r.append(t)}
+ parent.append(r)
+}
+function tr(id,cells,bad=false){let t=el(id).insertRow();if(bad)t.className='bad';cells.forEach(v=>{t.insertCell().textContent=v})}
+function swatch(parent,i){
+ const v=document.createElement('span');v.className='swatch';v.style.backgroundColor=colors[i];parent.append(v);
+}
+function displayStats(){
+ const box=el('domains');box.replaceChildren();
+ roles.forEach((key,i)=>{
+ /* SCN2_BEGIN */if(!visibleDomain(i))return;
+ /* SCN2_END */
+ const d=planes[plane].domains[key];if(!d)return;
+ const section=document.createElement('div');section.className='dd';
+ const label=document.createElement('strong');swatch(label,i);label.append(labels[i]+(d.flow_axis?' · '+d.flow_axis.toUpperCase():''));
+ section.append(label);row(section,fmt(d.area_m2*1e6)+' mm²',fmt(d.temperature_area_k)+' K');
+ if(i!==2)row(section,fmt(d.pressure_area_pa)+' Pa','逆向 '+fmt(d.reverse_axial_area_fraction*100,4)+'%');
+ /* SCN2_BEGIN */const rho=m.scn2_material_readback.domains[key].density_range_kg_m3;
+ row(section,'整域实测密度',rho.map(x=>fmt(x,5)).join(' 至 ')+' kg/m³');
+ /* SCN2_END */
+ box.append(section);
+ })
+}
+function probe(entry){
+ active=entry;
+ const box=el('pick');box.replaceChildren();
+ if(!entry){txt('hint','移到截面查看原始单元，单击可固定读数。');box.textContent='尚未选择';return}
+ txt('hint',lock?'已固定读数，单击新位置可更换。':'移动查看，单击可固定。');
+ const [id,domain,t,p,s,u,a]=entry.row;
+ row(box,labels[domain]+'  #'+id,fmt(a*1e6)+' mm²');
+ row(box,'静温',fmt(t,8)+' K');
+ if(p!=null){row(box,'静表压',fmt(p,7)+' Pa');row(box,'速率',fmt(s,7)+' m/s');row(box,'顺流分量',fmt(u,7)+' m/s')}
+}
+function draw(){
+ const W=c.clientWidth,H=c.clientHeight,dpr=Math.min(2,window.devicePixelRatio||1);
+ if(!W||!H)return;
+ c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);
+ const [a,b]=m.plane_axes,[[x0,x1],[y0,y1]]=[m.bounds_m[a],m.bounds_m[b]];
+ const margin=W<480?50:69,areaW=W-margin-24,areaH=H-68;
+ const scale=Math.min(areaW/(x1-x0),areaH/(y1-y0)), w=(x1-x0)*scale,h=(y1-y0)*scale;
+ const l=margin+(areaW-w)/2,t=17+(areaH-h)/2;
+ const X=x=>l+(x-x0)*scale,Y=y=>t+h-(y-y0)*scale;
+ ctx.fillStyle='#fff';ctx.fillRect(l,t,w,h);ctx.strokeStyle='#bdced5';ctx.lineWidth=.7;ctx.strokeRect(l,t,w,h);
+ ctx.font=(W<480?'10':'11')+'px Segoe UI, sans-serif';ctx.fillStyle='#45616c';
+ function ticks(px){return px<98?1:px<195?2:4}
+ const nx=ticks(w),ny=ticks(h);
+ for(let i=0;i<=nx;i++){
+ const x=x0+(x1-x0)*i/nx;
+ ctx.textAlign='center';ctx.fillText(fmt(x*1000,5),X(x),t+h+16);
+ }
+ for(let j=0;j<=ny;j++){
+ const y=y0+(y1-y0)*j/ny;
+ ctx.textAlign='right';ctx.fillText(fmt(y*1000,5),l-7,Y(y)+3);
+ }
+ ctx.textAlign='center';ctx.fillText(a.toUpperCase()+'  (mm)',l+w/2,t+h+35);
+ ctx.save();ctx.translate(Math.max(9,l-(W<480?41:53)),t+h/2);ctx.rotate(-Math.PI/2);ctx.fillText(b.toUpperCase()+'  (mm)',0,0);ctx.restore();
+ shapes=[];
+ for(const r of layers[plane]){
+ /* SCN2_BEGIN */if(!visibleDomain(r[1]))continue;
+ /* SCN2_END */
+ const v=r[7],path=new Path2D();let xlo=W,xhi=0,ylo=H,yhi=0;
+ for(let n=0;n<v.length;n+=2){const x=X(v[n]),y=Y(v[n+1]);if(!n)path.moveTo(x,y);else path.lineTo(x,y);
+ xlo=Math.min(xlo,x);ylo=Math.min(ylo,y);xhi=Math.max(xhi,x);yhi=Math.max(yhi,y)}
+ path.closePath();
+ ctx.fillStyle=shade(r);ctx.fill(path);
+ ctx.lineJoin='round';ctx.lineWidth=el('mesh').checked ? .49 : .58;ctx.strokeStyle=el('mesh').checked?'rgba(12,36,48,.44)':ctx.fillStyle;ctx.stroke(path);
+ shapes.push({path,row:r,xlo,xhi,ylo,yhi});
+ }
+ if(lock&&active){
+ const item=shapes.find(d=>d.row===active.row);
+ if(item){ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke(item.path);ctx.lineWidth=1.5;ctx.strokeStyle='#0d2838';ctx.stroke(item.path)}
+ }
+}
+function point(ev){
+ const rect=c.getBoundingClientRect(),x=ev.clientX-rect.left,y=ev.clientY-rect.top;
+ ctx.save();ctx.resetTransform();let found=null;
+ for(const p of shapes){if(x>=p.xlo&&x<=p.xhi&&y>=p.ylo&&y<=p.yhi&&ctx.isPointInPath(p.path,x,y)){found=p;break}}
+ ctx.restore();return found
+}
+function update(){
+ Array.from(el('tabs').children).forEach((button,i)=>button.setAttribute('aria-pressed',String(i===field)));
+ /* SCN2_BEGIN */Array.from(el('tabs').children).forEach((button,i)=>{button.disabled=domainFilter===2&&i>0&&i<4});
+ /* SCN2_END */
+ const [label,unit,i]=fields[field],s=spectra[field];
+ txt('plotTitle',label+(unit?' · '+unit:''));
+ txt('planeTitle',axis+' = '+fmt(planes[plane].position_m*1000,8)+' mm　共 '+planes[plane].polygons+' 个多边形');
+ /* SCN2_BEGIN */if(domainFilter!==-1){
+ const count=layers[plane].filter(r=>visibleDomain(r[1])).length;
+ txt('planeTitle',axis+' = '+fmt(planes[plane].position_m*1000,8)+' mm　'+labels[domainFilter]+' · '+(count?count+' 个多边形':'该截面未切过该域'));
+ }
+ /* SCN2_END */
+ const key=el('key');key.replaceChildren();el('legend').style.display=s?'flex':'none';
+ if(s){
+ txt('low',fmt(s.lo));txt('high',fmt(s.hi));txt('units',unit);
+ el('bar').style.background='linear-gradient(to right,'+s.pal.join(',')+')';
+ if(field>0)txt('key',field===3?'蓝为局部逆向，红为顺向，浅灰为固体。':'浅灰为固体。')
+ }else if(field===4){labels.forEach((label,j)=>{swatch(key,j);key.append(label+'　')})}
+ else txt('key','当前截面没有可显示的流体值。');
+ displayStats();draw()
+}
+fields.forEach(([label],i)=>{let button=document.createElement('button');button.textContent=label;button.type='button';button.onclick=()=>{field=i;update()};el('tabs').append(button)});
+planes.forEach((p,i)=>{
+ let option=document.createElement('option');option.value=i;option.textContent=fmt(p.fraction*100,5)+'% · '+fmt(p.position_m*1000,7)+' mm';select.add(option);
+ for(const r of roles){
+ const d=p.domains[r];if(!d)continue;
+ tr('stats',[axis+' '+fmt(p.position_m*1000,7)+' mm / '+names(r),d.cell_count,fmt(d.area_m2*1e6,8),fmt(d.temperature_area_k,8),fmt(d.temperature_area_std_k),fmt(d.pressure_area_pa,7),fmt(d.mean_speed_m_s),d.reverse_axial_area_fraction==null?'—':fmt(100*d.reverse_axial_area_fraction,5)+'%'])
+ }
+});
+if(ref){
+ const ok=ref.comparisons.filter(r=>r.passed).length;
+ txt('nativeTitle','Fluent 原生截面对照　'+ok+' / '+ref.values_checked+' 项相符');
+ el('nativeOpen').open=!ref.passed;
+ for(const a of ref.comparisons)tr('check',[fmt(a.position_m*1000,8)+' mm / '+names(a.domain),({area_m2:'面积',temperature_area_k:'静温',pressure_area_pa:'表压'})[a.metric]+' '+a.unit,fmt(a.offline,9),fmt(a.native,9),fmt(a.absolute_error),fmt(a.limit),a.command_line,a.passed?'相符':'超限'],!a.passed)
+}else el('nativeBox').hidden=true;
+for(const [k,v] of Object.entries({'工况':m.case_sha256,'网格':m.mesh_sha256,'求解器':m.solver_sha256,...m.native_files,...m.zones})){
+ const p=document.createElement('div'),code=document.createElement('code');code.textContent=v;p.textContent=k+'　';p.append(code);el('provenance').append(p)
+}
+/* SCN2_BEGIN */row(el('provenance'),'SCN2 物性表压力',fmt(m.scn2_material_readback.operating_pressure_pa/1e6)+' MPa');
+el('domain').onchange=()=>{
+ domainFilter=Number(el('domain').value);
+ if(domainFilter===2&&field>0&&field<4)field=0;
+ lock=false;probe(null);update();
+};
+/* SCN2_END */
+select.onchange=()=>{plane=Number(select.value);lock=false;probe(null);update()};el('mesh').onchange=draw;
+c.onpointermove=e=>{if(!lock&&e.pointerType!=='touch'){const item=point(e);if(active!==item)probe(item)}};
+c.onpointerleave=()=>{if(!lock)probe(null)};
+c.onclick=e=>{const next=point(e);lock=!!next;probe(next);draw()};
+el('clear').onclick=()=>{lock=false;probe(null);draw()};
+new ResizeObserver(()=>draw()).observe(c);
+probe(null);update();
+</script></body></html>
