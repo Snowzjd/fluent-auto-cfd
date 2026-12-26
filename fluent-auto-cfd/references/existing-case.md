@@ -60,7 +60,7 @@ $files = @('--case', $cas, '--sha256', $casId)
 
 ## 稳态计算
 
-以下示例要求原始 Case 为稳态，且支持 SIMPLE 自适应松弛。其他压力速度耦合方案可以去掉 `--adaptive --retries 1`，保持原方案运行。`preflight` 不签出许可。`plan` 写出副本、`case-request.json` 和可审阅的 `preview/run.jou`，不求解。正式求解请选不同的全新目录。
+以下示例要求原始 Case 为稳态，且支持 SIMPLE 自适应松弛或[压力基耦合的自动伪时间](#压力基耦合的自动伪时间)。其他压力速度耦合方案可以去掉 `--adaptive --retries 1`，保持原方案运行。`preflight` 不签出许可。`plan` 写出副本、`case-request.json` 和可审阅的 `preview/run.jou`，不求解。正式求解请选不同的全新目录。
 
 ```powershell
 $settings = @('--iterations', '300', '--every', '5', '--checkpoint', '50',
@@ -81,6 +81,27 @@ $run = '.\runs\steady-01'
 - `--stop-on-target` 只用于稳态。在检查点核对本段最后三组报告，各方程打印残差与相对质量净差须同时达标。默认普通方程目标 `1e-3`、能量目标 `1e-6`、稳态质量目标 `1e-3`，可分别用 `--residual-limit`、`--energy-limit`、`--mass-limit` 设定。质量净差以开口绝对流量之和的一半归一化，无通流尺度时留空。
 - SIMPLE 可设 `--pressure-relaxation` 和 `--momentum-relaxation`。开启 `--adaptive` 后，残差增长、平台期或可确认的数值发散可触发有界降松弛。每次按原控制的 75% 调整，压力和动量的降幅下界分别为 0.08 和 0.25，已有更低设置不会因此上调。
 - 原 Case 的 Fluent 判停条件仍然有效。如果原生收敛标记导致迭代提前结束，则按 Data 核算实际次数。未同时符合请求的提前停止条件时保留数据并返回 `review_required`。残差缺行且无有效收敛标记时拒绝签发完整轨迹。
+
+### 压力基耦合的自动伪时间
+
+在稳态 Case 上，`--adaptive` 会先读出求解方法。普通 SIMPLE 路径按上节调整松弛。Coupled 路径只允许改变原有的全局自动伪时间比例。求解方法、自动长度选项、压力和动量松弛保持原值。伪时间只控制稳态迭代，物理时钟保持不变。
+
+使用 `case inspect` 查看 `case.scheme` 和 `case.pseudo_time`。本分支要求源文件为 V221 Build 10213 的单相、无固体区域的压力基稳态 CFF Case，`flow/scheme=24`，已启用伪时间与自动时间步，长度选项为 0 或 1，原比例在 `[1e-6, 1e6]` 内。缺项、手动长度、其他构建、试验模式及跨版本运行均不自动调节该比例。SIMPLE 同时启用伪时间时也不自动修改松弛。此时可先去掉 `--adaptive` 和 `--retries`，检查原设置下的支持范围。
+
+```powershell
+$settings = @('--iterations', '60', '--every', '2', '--checkpoint', '10',
+              '--adaptive', '--cores', '2')
+& $py -B $cli case preflight @files @settings --out-root '.\runs'
+if ($LASTEXITCODE -ne 0) { throw 'Preflight failed' }
+& $py -B $cli case plan @files @settings --output '.\runs\coupled-preview'
+```
+
+先核对 `plan.pseudo_time` 的原始比例、下限和长度选项。确认计划后用 `case solve @files @settings --output` 和新的运行路径执行。不要同时指定压力或动量松弛。每一段至少有 4 行实际迭代残差才能判断趋势，建议 `--checkpoint` 设为 10 或更大。报告间隔 `--every` 不影响趋势判断。
+
+1. 每次实际迭代取各方程残差与限值之比的最大值。分段比较最前和最后各 `min(10, 向下取整(迭代数/2))` 行的中位数。末窗仍超标且下降不足约 5% 时，下一段比例减半。已确认的数值故障重试也只减小比例。
+2. 末窗下降到首窗的 25% 或更低时，允许下一段按当前比例的 1.2 倍回调。全程不得高于原值，最小值是 `max(1e-6, 原值/16)`。暂停后从复核过的检查点恢复，保留原始上下限、下一段比例和上一次清单摘要，防止多次恢复逐渐放宽界限。
+3. 首次保存、每次段末和独立复开均从 CFF 回读求解方法、自动模式、长度选项、实际比例与原松弛。原有坐标、拓扑、区域、热边界、物性及场量核对仍生效。要修改这些量需回到建模端。
+4. `controls.csv` 给出每次尝试和下一段调整原因，`pseudo_plateau` 表示停滞降幅，`pseudo_recovery` 表示恢复。`monitors.csv` 的 `pseudo_scale` 列给出实际比例，物理步长列留空。`--plots` 另画 `pseudo-time.png`。即使达到数值判据，也需复核质量、压降、热量与关键监测量。
 
 ## 按目标推进时长计算瞬态
 
@@ -109,6 +130,8 @@ $run = '.\runs\transient-01'
 | `--checkpoint` | 以名义区间计数。调整在检查点生效，拟对每个物理区间单独作决定时选 1。较小值增加独立启动、UDF 编译和文件数量。计划限制为 1000 个正常求解会话，重算另计。 |
 
 程序按已保存的步号、时间、步长和 Data 终点复核推进。无法达到目标时会明确给出错误或复核状态。瞬态不会依据稳态质量净差提前结束。改变步长后应在相同物理时刻检查关键量对时间分辨率的敏感性。
+
+显式选择 `--mode transient` 时，实测 V221 Build 10213 在部分单相稳态 CFF Case 上会随一阶瞬态初始化将 Coupled（24）切到 SIMPLE（20）。工作流仅允许在未新增迭代的初始存盘识别此项变化。起始时钟与迭代数须与原 Data 一致，边界和物理量仍逐项锁定。后续每段和复开都必须保持首次存盘的方法。其他版本不会套用该例外。稳态自动伪时间路径始终保留 Coupled。
 
 ## 流动沸腾与相变
 
