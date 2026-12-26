@@ -16,6 +16,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from . import pseudo
 from .phases import phases, udf_settings
 from .storage import canonical, identity, regular, signature
 
@@ -153,7 +154,7 @@ def _settings(text):
     values = {}
     for match in re.finditer(r"^\(([^ \t\n()]+) (.*)\)$", text, re.MULTILINE):
         key = match[1]
-        if key in values and key in (*_PHYSICS, "case-config", "flow/scheme", "rp-unsteady?"):
+        if key in values and key in (*_PHYSICS, *pseudo.KEYS, "case-config", "flow/scheme", "rp-unsteady?"):
             raise ValueError(f"Duplicate controlled variable: {key}")
         values[key] = match[2]
     return values
@@ -322,6 +323,10 @@ def case_info(path: Path) -> dict:
         "phases": phase,
         "blocked": sorted(set(blocked)),
     }
+    if info["mode"] == "steady" and (
+        info["scheme"] == 24 or values.get("pseudo-transient-formulation?") == "#t"
+    ):
+        info["pseudo_time"] = pseudo.settings(values)
     return info
 
 

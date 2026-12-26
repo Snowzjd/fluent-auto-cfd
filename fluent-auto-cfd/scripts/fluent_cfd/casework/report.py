@@ -85,6 +85,11 @@ def _tables(checked, analysis, root, verify=None):
                     "courant_max",
                 )
             }
+            if "pseudo_scale" in part["controls"]:
+                # Steady Fluent still prints a stored physical-time-step
+                # setting. It is not an advancement of the physical clock.
+                row["dt"] = None
+                row["pseudo_scale"] = part["controls"]["pseudo_scale"]
             row["net_mass_kg_s"] = r["mass_kg_s"]["Net"]
             row["steady_mass_fraction_error"] = r["net_fraction"] if analysis["mode"] == "steady" else None
             row["net_heat_w"] = r.get("heat_w", {}).get("Net")
@@ -238,6 +243,25 @@ def _html(root, checked, a, images, notes):
         ),
         "<small>计算完成、数值收敛、独立复开及工程验收应分别判读。本报告不签发工程验收结论。</small></section>",
     ]
+    if rule := checked["bundle"]["plan"].get("pseudo_time"):
+        body.extend(
+            [
+                "<section><h2>稳态耦合求解与自动伪时间</h2>",
+                _table(
+                    ["控制项", "数值"],
+                    [
+                        ["自动长度选项", rule["length_option"]],
+                        ["原始比例", rule["reference"]],
+                        ["允许的最小比例", rule["minimum"]],
+                        ["末段比例", a["checkpoints"][-1]["pseudo_scale"]],
+                    ],
+                ),
+                (
+                    "<p>保持压力基耦合方法和原自动长度选项。伪时间比例仅控制稳态求解过程，物理时钟保持不变。"
+                    "逐段比例和调整原因见 controls.csv。</p></section>"
+                ),
+            ]
+        )
     if a["next_checks"]:
         body.append(
             '<section class="note"><h2>需要复核</h2><ul>'

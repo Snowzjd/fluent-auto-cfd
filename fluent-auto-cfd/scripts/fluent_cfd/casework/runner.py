@@ -10,7 +10,7 @@ from pathlib import Path
 from ..environment import select_fluent
 from ..results import document
 from ..runtime import run_fluent
-from . import caseio, evidence, fields, journal, model
+from . import caseio, evidence, fields, journal, model, pseudo
 from .analysis import boiling_balance
 from .model import Control, Request
 from .phases import udf_hashes
@@ -65,6 +65,13 @@ def _guard_pair(original, observed, plan, stem):
     ):
         reference = {**original, "scheme": 20}
     caseio.guard(reference, observed, mode=plan["mode"])
+    if (
+        plan["mode"] == "steady"
+        and "pseudo_time" in original
+        and not plan.get("pseudo_time")
+        and original["pseudo_time"] != observed.get("pseudo_time")
+    ):
+        raise ValueError("Unexpected change of preserved pseudo-time settings")
 
 
 def _pair(folder, stem, original, plan, *, baseline=None):
@@ -78,6 +85,7 @@ def _pair(folder, stem, original, plan, *, baseline=None):
 
 
 def _check_controls(info, control, expected, plan):
+    pseudo.validate(info, plan, control, saved=True)
     for key, new in (("pressure_relaxation", control.pressure), ("momentum_relaxation", control.momentum)):
         if not math.isclose(info[key], new if new is not None else expected[key], rel_tol=1e-9):
             raise ValueError(f"Solver did not retain requested {key}")
@@ -99,6 +107,8 @@ def _accepted(folder, source, req, plan, control, before, count, *, first, basel
     transition = {}
     if first:
         start, initial = _pair(folder, "initial", info, plan, baseline=baseline)
+        if plan.get("pseudo_time"):
+            _check_controls(start, control, info, plan)
         if start["scheme"] != info["scheme"]:
             baseline = start
             transition = {"native_scheme_change": {"before": info["scheme"], "after": start["scheme"]}}
@@ -140,11 +150,15 @@ def _readback(folder, source, req, plan, baseline, last, setup):
     info = source["case"]
     text, solver = evidence.session(folder, plan["release"], info, experimental=req.experimental)
     result_info, saved = _pair(folder, "readback", info, plan, baseline=baseline)
+    if plan.get("pseudo_time"):
+        _check_controls(result_info, Control(**last["controls"]), info, plan)
     if not evidence.same_clock(saved, last["final"]) or saved["iteration"] != last["final"]["iteration"]:
         raise ValueError("Independent readback modified the clock")
     report = evidence.parse_reopen(text, info, saved, last["records"][-1])
     errors = fields.compare(setup, folder, result_info)
     readback = {"solver": solver, "saved": saved, "report": report, "maximum_absolute_error": errors}
+    if plan.get("pseudo_time"):
+        readback["pseudo_time"] = result_info["pseudo_time"]
     if "mass_transfer_raw" in errors:
         bounds = last["fields"]["ranges"]["mass_transfer_raw"]
         peak = max(abs(bounds["min"]), abs(bounds["max"]))
@@ -177,6 +191,10 @@ def _outputs(first, legacy):
 def _issue(req, plan, result):
     if not req.adaptive:
         return None
+    if rule := plan.get("pseudo_time"):
+        cause = model.reason(req, plan, result["rows"])
+        scale = result["controls"]["pseudo_scale"]
+        return cause if cause and pseudo.change(rule, scale, cause) != scale else None
     phase = result["fields"].get("phases", {})
     if phase.get("alpha_jump_max", 0) > req.max_alpha_jump:
         return "phase_jump"
@@ -251,7 +269,11 @@ def _summary(req, plan, summary, readback):
     records = [r for part in summary for r in part["records"]]
     final = records[-1]
     steady = plan["mode"] == "steady"
+    extra = {}
+    if rule := plan.get("pseudo_time"):
+        extra["pseudo_time"] = {**rule, "last_scale": summary[-1]["controls"]["pseudo_scale"]}
     return {
+        **extra,
         "completed": sum(part["completed"] for part in summary),
         "saved_iterations": sum(len(part["rows"]) for part in summary),
         "final": summary[-1]["final"],
@@ -314,7 +336,7 @@ def prepare(case, output, *, data=None, req=None, udf_dir=None, sha256_case=None
     staging.mkdir()
     for k, p in inputs.items():
         snapshot(p, staging / k, digests[k])
-    bundle = {"schema": SCHEMA, "request": req.model_dump(), "plan": plan, "source": source, "udf": udf}
+    bundle = {"schema": SCHEMA, "request": req.record(), "plan": plan, "source": source, "udf": udf}
     document(root / "case-request.json", bundle)
     return root, bundle, inputs
 
@@ -474,6 +496,8 @@ def run(
             effective, control, count = model.segment(req, plan, control, done, used)
             if plan["mode"] == "transient":
                 state.update(effective_dt_s=effective["dt"] / control.subdivisions, inner_limit=control.inner)
+            elif control.pseudo_scale is not None:
+                state.update(pseudo_scale=control.pseudo_scale)
             name = f"part-{len(attempts) + 1:04d}"
             folder = root / name
             text = journal.solve(info, effective, control, source=checkpoint, count=count)

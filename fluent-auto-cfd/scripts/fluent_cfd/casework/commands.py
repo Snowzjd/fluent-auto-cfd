@@ -41,7 +41,11 @@ def _numerics(cmd):
     cmd.add_argument("--inner", type=int, help="maximum iterations per physical step")
     cmd.add_argument("--every", type=int, help="steady iterations per report; always one step in transient")
     cmd.add_argument("--checkpoint", type=int, help="nominal steps or iterations per saved session")
-    cmd.add_argument("--adaptive", action="store_true", help="bounded numerical adjustment only")
+    cmd.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="adjust eligible SIMPLE relaxation, V221 automatic Coupled pseudo-time scale or transient controls",
+    )
     cmd.add_argument("--retries", type=int, default=0, help="0..3 retries per numerical failure")
     cmd.add_argument("--pressure-relaxation", type=float)
     cmd.add_argument("--momentum-relaxation", type=float)
@@ -176,7 +180,13 @@ def invoke(args, *, on_run=None):
         from .model import Request
         from .runner import preview, run
 
-        req = Request(**{k: getattr(args, k) for k in Request.model_fields if k != "initial_subdivisions"})
+        req = Request(
+            **{
+                k: getattr(args, k)
+                for k in Request.model_fields
+                if k not in ("initial_subdivisions", "pseudo_resume")
+            }
+        )
         common = {
             "case": args.case,
             "data": args.data,

@@ -133,6 +133,22 @@ def series(checked, root):
             ylabel="Mass flow [kg/s]",
         )
     )
+    if rule := bundle["plan"].get("pseudo_time"):
+        paths.append(
+            _line_plot(
+                root / "pseudo-time.png",
+                "Coupled solver pseudo-time scale",
+                "Automatic global scale during accepted steady iterations. Physical time stays fixed.",
+                [r["iteration"] for r in rows],
+                {
+                    "Applied": [p["controls"]["pseudo_scale"] for p in parts for _ in p["rows"]],
+                    "Original": [rule["reference"]] * len(rows),
+                },
+                xlabel="Solver iteration",
+                ylabel="Scale factor [1]",
+                discrete=True,
+            )
+        )
     if transient:
         step = [r["step"] for r in samples]
         paths.append(

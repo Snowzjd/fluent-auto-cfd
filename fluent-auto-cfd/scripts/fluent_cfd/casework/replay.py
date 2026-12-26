@@ -65,6 +65,11 @@ def replay(path: Path, *, expected=None):
     ):
         raise ValueError("Missing explicit pair confirmation")
     actual["renamed_pair"] = source["renamed_pair"]
+    # A v1 archive made before pseudo-time support has no such metadata.
+    # Recompute its existing commands without adding a new adaptive method.
+    # A new Coupled adaptive plan always needs that source evidence.
+    if "pseudo_time" not in source["case"] and "pseudo_time" not in bundle["plan"]:
+        actual["case"].pop("pseudo_time", None)
     _same(actual, source, "Case identity")
     info = source["case"]
     udf = udf_hashes(info, root / "input" if info["udf"] else None)
@@ -214,7 +219,7 @@ def replay(path: Path, *, expected=None):
         "manifest": manifest,
         # Older v1 receipts predate optional duration and storage limits.
         # Supply the same validated defaults used to reconstruct the plan.
-        "bundle": {**bundle, "request": req.model_dump()},
+        "bundle": {**bundle, "request": req.record()},
         "parts": parts,
         "root": root,
         "next": control.model_dump(),
@@ -257,6 +262,15 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
         )
     else:
         req.update(iterations=remaining)
+        if rule := plan.get("pseudo_time"):
+            req.update(
+                pseudo_resume={
+                    "reference": rule["reference"],
+                    "next_scale": control["pseudo_scale"],
+                    "length_option": rule["length_option"],
+                    "parent_manifest_sha256": checked["receipt"]["manifest_sha256"],
+                }
+            )
     files = checked["manifest"]["files"]
     return runner.run(
         root / cp / "final.cas.h5",

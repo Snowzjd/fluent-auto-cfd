@@ -179,6 +179,9 @@ def analyze(checked):
             "pressure_relaxation": part["controls"]["pressure"],
             "momentum_relaxation": part["controls"]["momentum"],
         }
+        if "pseudo_scale" in part["controls"]:
+            row["pseudo_scale"] = part["controls"]["pseudo_scale"]
+            row["pseudo_length_option"] = bundle["plan"]["pseudo_time"]["length_option"]
         if "phases" in part["fields"]:
             first = prior or part["initial_fields"]["phases"]
             prior = part["fields"]["phases"]

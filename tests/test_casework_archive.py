@@ -452,15 +452,150 @@ def test_initial_explicit_v221_coupled_conversion_only(tmp_path):
     with pytest.raises(ValueError, match="scheme"):
         runner._guard_pair(original, converted, dict(plan, convert=False), "initial")
     for change in (
-        {"mode": "transient"}, {"scheme": 22}, {"release": "V231"},
-        {"build": 10212}, {"phases": {"model": "vof"}}, {"format": "legacy"},
+        {"mode": "transient"},
+        {"scheme": 22},
+        {"release": "V231"},
+        {"build": 10212},
+        {"phases": {"model": "vof"}},
+        {"format": "legacy"},
     ):
         with pytest.raises(ValueError, match="scheme"):
             runner._guard_pair(dict(original, **change), converted, plan, "initial")
     for change in (
-        {"mode": "steady"}, {"scheme": 21}, {"build": 99}, {"energy": True},
-        {"blocked": ["unsupported"]}, {"zones": []}, {"geometry_sha256": "changed"},
-        {"physics_sha256": "changed"}, {"boundary_sha256": "changed"},
+        {"mode": "steady"},
+        {"scheme": 21},
+        {"build": 99},
+        {"energy": True},
+        {"blocked": ["unsupported"]},
+        {"zones": []},
+        {"geometry_sha256": "changed"},
+        {"physics_sha256": "changed"},
+        {"boundary_sha256": "changed"},
     ):
         with pytest.raises(ValueError, match="Protected Case"):
             runner._guard_pair(original, dict(converted, **change), plan, "initial")
+
+
+def _coupled_fixture(path, scale=1.0):
+    with h5py.File(path, "r+") as f:
+        settings = f["settings"]
+        text = settings["Rampant Variables"][0].decode("ascii").replace("(rp-seg? #f)", "(rp-seg? #t)")
+        text = text.replace(
+            "(flow/scheme 20)",
+            "(flow/scheme 24)\n(pseudo-transient-formulation? #t)\n(pseudo-auto-time-step? #t)\n"
+            f"(pseudo/autotime-lscale-option 1)\n(pseudo-auto-time-step-scale-factor {scale})",
+        )
+        del settings["Rampant Variables"]
+        _string(settings, "Rampant Variables", text)
+    return path
+
+
+def _coupled_run(tmp_path, monkeypatch, *, pause=False, corrupt=None, adaptive=True):
+    """Four actual iteration rows per native segment, one flux report."""
+    exe = tmp_path / "fluent.exe"
+    exe.write_text("fixture only")
+    case = _coupled_fixture(cas(tmp_path))
+    data = dat(tmp_path)
+    scales = []
+
+    def simulated(exe, folder, path, **options):
+        if pause and not scales:
+            (folder.parent / "pause.req").write_text("pause", "ascii")
+        _fake_solver(exe, folder, path, **options)
+        if folder.name == "reopen":
+            _coupled_fixture(folder / "readback.cas.h5", 0.3 if corrupt == "readback" else scales[-1])
+            dat(folder, "readback", iteration=4 * len(scales))
+            return
+        commands = path.read_text("ascii").splitlines()
+        values = [line.split()[-1] for line in commands if line.startswith("/solve/set/pseudo-time-")]
+        assert len(values) == int(adaptive)
+        scale = float(values[0]) if adaptive else 1.0
+        offset = 4 * len(scales)
+        scales.append(scale)
+        _coupled_fixture(folder / "initial.cas.h5", 0.3 if corrupt == "initial" else scale)
+        _coupled_fixture(folder / "final.cas.h5", 0.3 if corrupt == "final" else scale)
+        dat(folder, "initial", iteration=offset)
+        dat(folder, "final", iteration=offset + 4)
+        trn = folder / "fluent.trn"
+        text = trn.read_text("ascii").split("CFDW_BEGIN")[0]
+        text += "CFDW_BEGIN 0 4 1\n  iter continuity x-velocity y-velocity time/iter\n"
+        for i in range(1, 5):
+            text += f"     {offset + i} 1e-2 2e-3 1e-5 0:00:01 {4 - i}\n"
+        trn.write_text(text + _FLUX, "ascii")
+
+    monkeypatch.setattr(runner, "select_fluent", lambda exe_path, version: exe)
+    monkeypatch.setattr(runner, "run_fluent", simulated)
+    root = tmp_path / "coupled"
+    req = Request(iterations=12, every=4, checkpoint=4, adaptive=adaptive)
+    before = signature(case), signature(data)
+    result = runner.run(case, root, data=data, req=req)
+    assert (signature(case), signature(data)) == before
+    return root, result, scales
+
+
+@pytest.mark.parametrize("stage", ["initial", "final", "readback"])
+def test_pseudo_scale_must_match_at_every_save(tmp_path, monkeypatch, stage):
+    with pytest.raises(ValueError, match="Saved pseudo-time scale"):
+        _coupled_run(tmp_path, monkeypatch, corrupt=stage)
+    assert not (tmp_path / "coupled" / "case-manifest.json").exists()
+
+
+def test_coupled_auto_replay_tables_and_tamper(tmp_path, monkeypatch):
+    import csv
+
+    from fluent_cfd.casework.report import export, verify_report
+
+    root, result, scales = _coupled_run(tmp_path, monkeypatch)
+    assert scales == [1.0, 0.5, 0.25] and result["reopened"]
+    assert result["pseudo_time"]["last_scale"] == 0.25 and not result["residual_target_last"]
+    checked = replay(root, expected=result["manifest_sha256"])
+    assert checked["manifest"]["readback"]["pseudo_time"]["scale"] == 0.25
+    assert checked["receipt"]["final"]["time_s"] == 0
+    assert checked["receipt"]["saved_iterations"] == 12
+    out = tmp_path / "review"
+    exported = export(checked, out, plots=True)
+    assert "pseudo-time.png" in exported["images"] and "time-step.png" not in exported["images"]
+    with (out / "monitors.csv").open(encoding="utf-8-sig", newline="") as f:
+        monitors = list(csv.DictReader(f))
+    assert all(row["dt"] == "" for row in monitors)
+    assert [float(row["pseudo_scale"]) for row in monitors] == scales
+    assert "pseudo_scale" in (out / "controls.csv").read_text("utf-8-sig")
+    assert "pseudo_length_option" in (out / "checkpoints.csv").read_text("utf-8-sig")
+    assert "稳态耦合" in (out / "index.html").read_text("utf-8")
+    assert verify_report(out, archive=root)["tables_recomputed"]
+    manifest = checked["manifest"]
+    manifest["attempts"][1]["controls"]["pseudo_scale"] = 0.75
+    (root / "case-manifest.json").write_text(json.dumps(manifest), "ascii")
+    with pytest.raises(ValueError, match="accepted solve segment"):
+        replay(root)
+
+
+def test_coupled_pause_preserves_next_scale_and_original_lower_bound(tmp_path, monkeypatch):
+    from fluent_cfd.casework.replay import resume
+
+    root, result, scales = _coupled_run(tmp_path, monkeypatch, pause=True)
+    assert result["status"] == "paused" and scales == [1.0]
+    paused = replay(root)
+    assert paused["next"]["pseudo_scale"] == 0.5
+    second = tmp_path / "continued"
+    resumed = resume(paused, second)
+    assert scales == [1.0, 0.5, 0.25]
+    assert resumed["final"]["iteration"] == 12 and resumed["pseudo_time"]["minimum"] == 0.0625
+    checked = replay(second)
+    link = checked["bundle"]["request"]["pseudo_resume"]
+    assert link["parent_manifest_sha256"] == paused["receipt"]["manifest_sha256"]
+
+
+def test_coupled_fixed_v1_without_pseudo_fields_still_replays(tmp_path, monkeypatch):
+    root, _, scales = _coupled_run(tmp_path, monkeypatch, adaptive=False)
+    assert scales == [1.0, 1.0, 1.0]
+    request = root / "case-request.json"
+    old = json.loads(request.read_text("utf-8"))
+    old["source"]["case"].pop("pseudo_time")
+    request.write_text(json.dumps(old), "ascii")
+    path = root / "case-manifest.json"
+    manifest = json.loads(path.read_text("utf-8"))
+    manifest["files"][request.name] = signature(request)
+    path.write_text(json.dumps(manifest), "ascii")
+    checked = replay(root)
+    assert checked["receipt"]["verified"] and "pseudo_scale" not in checked["next"]

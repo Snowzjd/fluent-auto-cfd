@@ -10,11 +10,22 @@ import math
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+
+from . import pseudo
 
 
 class Strict(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False, frozen=True)
+
+
+class PseudoResume(Strict):
+    """Continuation metadata taken only from a replayed pause."""
+
+    reference: float = Field(ge=pseudo.MIN_SCALE, le=pseudo.MAX_SCALE)
+    next_scale: float = Field(ge=pseudo.MIN_SCALE, le=pseudo.MAX_SCALE)
+    length_option: Literal[0, 1]
+    parent_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class Request(Strict):
@@ -35,6 +46,7 @@ class Request(Strict):
     # Restored by resume only. Keep the old nominal dt and the new physical
     # subdivision state separate, including when the step cap is nearly spent.
     initial_subdivisions: Literal[1, 2, 4, 8] = 1
+    pseudo_resume: PseudoResume | None = None
     retries: int = Field(0, ge=0, le=3)
     pressure_relaxation: float | None = Field(None, gt=0, le=1)
     momentum_relaxation: float | None = Field(None, gt=0, le=1)
@@ -52,6 +64,9 @@ class Request(Strict):
     max_alpha_jump: float = Field(0.25, gt=0, le=1)
     release: str = Field("auto", pattern=r"^(auto|V[0-9]{3})$")
     experimental: bool = False
+
+    def record(self):
+        return self.model_dump(exclude={"pseudo_resume"} if self.pseudo_resume is None else set())
 
     @model_validator(mode="after")
     def check(self):
@@ -78,6 +93,16 @@ class Control(Strict):
     momentum: float | None = Field(None, gt=0, le=1)
     inner: int = Field(1, ge=1, le=10_000)
     subdivisions: Literal[1, 2, 4, 8] = 1
+    pseudo_scale: float | None = Field(None, ge=pseudo.MIN_SCALE, le=pseudo.MAX_SCALE)
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        # Evidence v1 compares exact control records, including the existing
+        # pressure/momentum nulls. Preserve their shape for every other run.
+        record = handler(self)
+        if self.pseudo_scale is None:
+            record.pop("pseudo_scale", None)
+        return record
 
 
 def _duration(req, dt):
@@ -230,13 +255,21 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
     simple = info["scheme"] == 20
     if not simple and (req.pressure_relaxation or req.momentum_relaxation):
         raise ValueError("Explicit pressure/momentum relaxation is restricted to SIMPLE")
-    if not transient and req.adaptive and not simple:
-        raise ValueError("Steady automatic relaxation requires SIMPLE. Omit --adaptive to retain this scheme")
+    use_pseudo = not transient and req.adaptive and not simple
+    if req.pseudo_resume is not None and not use_pseudo:
+        raise ValueError("Resuming automatic pseudo-time requires an adaptive steady Coupled plan")
+    if not transient and simple and info.get("pseudo_time", {}).get("active") and req.adaptive:
+        raise ValueError("SIMPLE with active pseudo-time does not support automatic relaxation")
+    extra = {}
+    pseudo_scale = None
+    if use_pseudo:
+        extra["pseudo_time"], pseudo_scale = pseudo.configure(info, req, release, has_data)
     controls = Control(
         pressure=req.pressure_relaxation,
         momentum=req.momentum_relaxation,
         inner=inner,
         subdivisions=req.initial_subdivisions,
+        pseudo_scale=pseudo_scale,
     )
     clock = {"duration_s": req.duration_s, "tail_s": tail} if req.duration_s else {}
     return {
@@ -249,6 +282,7 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
         **clock,
         "checkpoint": checkpoint,
         "simple": simple,
+        **extra,
         "initial_control": controls.model_dump(),
         "initialize": None if has_data else req.initialize or "hybrid",
         "solver_mode": f"{info['dimension']}ddp",
@@ -265,7 +299,11 @@ def target_ratio(req: Request, residuals: dict) -> float:
 
 
 def adjust(plan: dict, info: dict, control: Control, cause="numerical_failure") -> Control:
-    """A bounded, monotone fallback. Transient subdivisions preserve requested end time."""
+    """Bounded numerical changes only. Transient subdivisions preserve the horizon."""
+    if rule := plan.get("pseudo_time"):
+        pseudo.validate(info, plan, control)
+        scale = pseudo.change(rule, control.pseudo_scale, cause)
+        return Control(pseudo_scale=scale)
     p = control.pressure
     u = control.momentum
     if plan["simple"]:
@@ -295,6 +333,8 @@ def reason(req: Request, plan: dict, records: list[dict]) -> str | None:
     if not req.adaptive or not records:
         return None
     ratios = [target_ratio(req, row["residuals"]) for row in records]
+    if plan.get("pseudo_time"):
+        return pseudo.reason(ratios)
     if plan["mode"] == "transient":
         # Count failed completed steps only. Inner iteration transients are not a trend.
         if req.max_courant and any((r.get("courant_max") or 0) > req.max_courant for r in records):

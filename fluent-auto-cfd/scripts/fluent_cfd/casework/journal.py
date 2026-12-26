@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from . import pseudo
 from .caseio import open_ports
 from .model import Control
 
@@ -90,6 +91,12 @@ def solve(info, plan, control: Control, *, source: str, count: int) -> str:
         lines.extend(_MESH)
         if plan["convert"]:
             lines.append("/define/models/unsteady-1st-order? yes")
+    pseudo.validate(info, plan, control)
+    if control.pseudo_scale is not None:
+        option = plan["pseudo_time"]["length_option"]
+        lines.append(
+            f"/solve/set/pseudo-time-method/global-time-step-settings yes {option} {control.pseudo_scale:.16g}"
+        )
     if control.pressure is not None:
         lines.append(f"/solve/set/under-relaxation/pressure {control.pressure:.15g}")
     if control.momentum is not None:
