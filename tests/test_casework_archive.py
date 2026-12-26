@@ -599,3 +599,113 @@ def test_coupled_fixed_v1_without_pseudo_fields_still_replays(tmp_path, monkeypa
     path.write_text(json.dumps(manifest), "ascii")
     checked = replay(root)
     assert checked["receipt"]["verified"] and "pseudo_scale" not in checked["next"]
+
+
+def _transient_pair(folder, stem, clock, *, total_mode=False):
+    method = "#f" if total_mode else "#t"
+    extra = (
+        f"(time/adaptive/dt-timestep-based? {method})\n(time/duration-option 0)\n"
+        "(time/adaptive/dt-method 0)\n(time-end 0.0345)\n(time/total-timesteps 999)\n"
+        "(time/incremental-time 1000.)\n(max-flow-time 0.01)\n(number-of-time-steps 1)"
+    )
+    case = cas(folder, stem, variant=extra)
+    with h5py.File(case, "r+") as f:
+        settings = f["settings"]
+        raw = settings["Rampant Variables"][0].decode("ascii")
+        del settings["Rampant Variables"]
+        raw = raw.replace("(rp-unsteady? . #f)", "(rp-unsteady? . #t)")
+        raw = raw.replace("(physical-time-step 1.)", f"(physical-time-step {clock['dt']})")
+        _string(settings, "Rampant Variables", raw)
+    data = dat(folder, stem, iteration=clock["iteration"])
+    with h5py.File(data, "r+") as f:
+        settings = f["settings"]
+        raw = settings["Data Variables"][0].decode("ascii")
+        del settings["Data Variables"]
+        raw = raw.replace("(unsteady? . #f)", "(unsteady? . #t)")
+        raw = raw.replace("(time-step 0)", f"(time-step {clock['step']})\n(physical-time-step {clock['dt']})")
+        raw = raw.replace("(time-step . 0)", f"(time-step . {clock['step']})")
+        raw = raw.replace("(flow-time 0)", f"(flow-time {clock['time']})")
+        raw = raw.replace("(flow-time . 0)", f"(flow-time . {clock['time']})")
+        _string(settings, "Data Variables", raw)
+    return case, data
+
+
+@pytest.mark.parametrize("total_mode,pause", [(True, False), (True, True), (False, False)])
+def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch, total_mode, pause):
+    from fluent_cfd.casework.replay import resume
+    from fluent_cfd.casework.report import export, verify_report
+
+    clock = {"time": 0.032, "step": 32, "iteration": 1020, "dt": 0.001}
+    case, data = _transient_pair(tmp_path, "source", clock, total_mode=total_mode)
+    exe = tmp_path / "fluent.exe"
+    exe.write_text("fixture only")
+
+    def fake(exe, folder, path, **options):
+        if pause and clock["step"] == 32:
+            (folder.parent / "pause.req").write_text("pause", "ascii")
+        _fake_solver(exe, folder, path, **options)
+        trn = folder / "fluent.trn"
+        transcript = trn.read_text("ascii").split("CFDW_START")[0]
+
+        def marker(label):
+            return f"CFDW_{label} {clock['time']} {clock['step']} {clock['dt']}\n"
+
+        if folder.name == "reopen":
+            _transient_pair(folder, "readback", clock)
+            transcript += marker("START") + _FLUX.split("CFDW_END")[0] + marker("END")
+        else:
+            commands = path.read_text("ascii").splitlines()
+            clock["dt"] = float(
+                next(line for line in commands if line.startswith("/solve/set/time-step ")).split()[-1]
+            )
+            _transient_pair(folder, "initial", clock)
+            transcript += marker("START")
+            count = sum("/solve/dual-time-iterate 1 1" in line for line in commands)
+            assert count >= 1
+            for i in range(count):
+                transcript += f"CFDW_BEGIN {i} 1 1\n  iter continuity x-velocity y-velocity time/iter\n"
+                clock["iteration"] += 1
+                clock["time"] += clock["dt"]
+                clock["step"] += 1
+                transcript += f"     {clock['iteration']} 1e-5 2e-5 3e-5 0:00:01 0\n"
+                transcript += _FLUX.split("CFDW_END")[0] + marker("END")
+            _transient_pair(folder, "final", clock)
+        trn.write_text(transcript + marker("SAVED") + "> /exit Transcript Stop Time: synthetic\n", "ascii")
+
+    monkeypatch.setattr(runner, "select_fluent", lambda exe_path, version: exe)
+    monkeypatch.setattr(runner, "run_fluent", fake)
+    root = tmp_path / "run"
+    opts = ["--case", str(case), "--data", str(data), "--auto-time", "--inner", "1", "--checkpoint", "2"]
+    preview = invoke(parser().parse_args(["case", "plan", *opts, "--output", str(tmp_path / "preview")]))
+    assert preview["plan"]["auto_time"]["retries"] == 1
+    result = invoke(parser().parse_args(["case", "solve", *opts, "--output", str(root)]))
+    checked = replay(root, expected=result["manifest_sha256"])
+    assert checked["receipt"]["verified"]
+    if pause:
+        assert result["status"] == "paused" and not result["auto_time"]["window_reached"]
+        root = tmp_path / "continued"
+        result = resume(checked, root)
+        checked = replay(root, expected=result["manifest_sha256"])
+        assert checked["bundle"]["source"]["case"]["time_controls"]["duration_mode"] == "incremental_steps"
+        assert checked["bundle"]["plan"]["auto_time"]["origin"] == "case_end_time"
+        assert result["final"]["step"] == 35 and clock["dt"] == pytest.approx(0.0005)
+    assert result["status"] == "completed" and result["auto_time"]["window_reached"]
+    assert result["final"]["time_s"] == pytest.approx(0.0345 if total_mode else 0.033)
+    assert result["auto_time"]["native_goal_reached"] is (True if total_mode else None)
+    out = tmp_path / "report"
+    export(checked, out)
+    assert verify_report(out, archive=root)["tables_recomputed"]
+    text = (out / "index.html").read_text("utf-8")
+    assert "自动时间计划" in text
+    if not total_mode:
+        assert "已完成短试算" in text
+    bundle = root / "case-request.json"
+    raw = json.loads(bundle.read_text("utf-8"))
+    raw["plan"]["auto_time"]["window_end_s"] += 1
+    bundle.write_text(json.dumps(raw), "ascii")
+    mp = root / "case-manifest.json"
+    m = json.loads(mp.read_text("utf-8"))
+    m["files"][bundle.name] = signature(bundle)
+    mp.write_text(json.dumps(m), "ascii")
+    with pytest.raises(ValueError, match="solve plan"):
+        replay(root)

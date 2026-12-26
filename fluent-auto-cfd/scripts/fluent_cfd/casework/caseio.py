@@ -16,7 +16,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from . import pseudo
+from . import autotime, pseudo
 from .phases import phases, udf_settings
 from .storage import canonical, identity, regular, signature
 
@@ -149,12 +149,16 @@ def _geometry(mesh) -> tuple[dict, str]:
     return counts, h.hexdigest()
 
 
-def _settings(text):
+def _settings(text, *, clock_details=False):
     # Do not evaluate Scheme. V221 serialises one variable per line in these datasets.
     values = {}
     for match in re.finditer(r"^\(([^ \t\n()]+) (.*)\)$", text, re.MULTILINE):
         key = match[1]
-        if key in values and key in (*_PHYSICS, *pseudo.KEYS, "case-config", "flow/scheme", "rp-unsteady?"):
+        if key in values and (
+            key in (*_PHYSICS, *pseudo.KEYS, "case-config", "flow/scheme", "rp-unsteady?")
+            or clock_details
+            and key in (*autotime.KEYS, "physical-time-step", "flow-time", "time-step")
+        ):
             raise ValueError(f"Duplicate controlled variable: {key}")
         values[key] = match[2]
     return values
@@ -235,10 +239,10 @@ def _cff(path):
         return counts, geometry, *text, version
 
 
-def case_info(path: Path) -> dict:
+def case_info(path: Path, *, clock_details=False) -> dict:
     path, ext = source_path(path, "cas")
     counts, geometry, raw, threads, domain, version = (_cff if ext == ".cas.h5" else _legacy)(path)
-    values = _settings(raw)
+    values = _settings(raw, clock_details=clock_details)
     cfg = values.get("case-config", "")
     flags = dict(re.findall(r"\(([\w/-]+\?) \. (#[tf])\)", cfg))
     if not {"rp-seg?", "rp-3d?", "rf-energy?", "rp-unsteady?"} <= flags.keys():
@@ -327,6 +331,8 @@ def case_info(path: Path) -> dict:
         info["scheme"] == 24 or values.get("pseudo-transient-formulation?") == "#t"
     ):
         info["pseudo_time"] = pseudo.settings(values)
+    if clock_details and info["mode"] == "transient":
+        info["time_controls"] = autotime.settings(values)
     return info
 
 
@@ -361,7 +367,7 @@ def open_ports(info: dict) -> list[str]:
     return [z["name"] for z in info["zones"] if z["kind"] in _OPEN]
 
 
-def data_info(path: Path, info: dict) -> dict:
+def data_info(path: Path, info: dict, *, clock_details=False) -> dict:
     path, ext = source_path(path, "dat")
     if ext == ".dat.h5":
         with h5py.File(path, "r") as f:
@@ -390,7 +396,7 @@ def data_info(path: Path, info: dict) -> dict:
         ]:
             raise ValueError("Legacy Data grid differs from the Case")
         name = ""
-    d = _settings(data)
+    d = _settings(data, clock_details=clock_details)
     time_s, step = _number(d["flow-time"]), int(d["time-step"])
     if time_s < 0 or step < 0:
         raise ValueError("Negative restart clock")
@@ -424,7 +430,11 @@ def data_info(path: Path, info: dict) -> dict:
     point = max(matches, key=lambda x: x["iteration"])
     if point["mode"] != info["mode"]:
         raise ValueError("Data time formulation differs from Case")
+    extra = {}
+    if clock_details and info["mode"] == "transient":
+        extra["saved_dt_s"] = autotime.number(d.get("physical-time-step"))
     return {
+        **extra,
         "step": step,
         "time_s": time_s,
         "case_reference": Path(name.replace("\\", "/")).name or point["case"],
@@ -467,10 +477,18 @@ def _verify_pair_inventory(case, data, info):
                 raise ValueError(f"Missing fluid cells in Data field {field}")
 
 
-def inspect(case: Path, data: Path | None = None, *, sha256_case=None, sha256_data=None, allow_renamed=False):
+def inspect(
+    case: Path,
+    data: Path | None = None,
+    *,
+    sha256_case=None,
+    sha256_data=None,
+    allow_renamed=False,
+    clock_details=False,
+):
     case, ext = source_path(case, "cas")
     csha = signature(case, sha256_case)
-    info = case_info(case)
+    info = case_info(case, clock_details=clock_details)
     files = {"source" + ext: csha}
     restart = None
     renamed = False
@@ -479,7 +497,7 @@ def inspect(case: Path, data: Path | None = None, *, sha256_case=None, sha256_da
         if ext.endswith(".h5") != dext.endswith(".h5"):
             raise ValueError("Use matching Case and Data formats")
         dsha = signature(data, sha256_data)
-        restart = data_info(data, info)
+        restart = data_info(data, info, clock_details=clock_details)
         if ext.endswith(".h5"):
             _verify_pair_inventory(case, data, info)
         ref = restart["case_reference"].lower()

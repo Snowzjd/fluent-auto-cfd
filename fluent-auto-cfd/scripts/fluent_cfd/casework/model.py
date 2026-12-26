@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
-from . import pseudo
+from . import autotime, pseudo
 
 
 class Strict(BaseModel):
@@ -25,6 +25,27 @@ class PseudoResume(Strict):
     reference: float = Field(ge=pseudo.MIN_SCALE, le=pseudo.MAX_SCALE)
     next_scale: float = Field(ge=pseudo.MIN_SCALE, le=pseudo.MAX_SCALE)
     length_option: Literal[0, 1]
+    parent_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class TimeResume(Strict):
+    """Retain the endpoint and its provenance across a verified pause."""
+
+    purpose: Literal["requested", "inherited", "trial", "limited"]
+    origin: Literal[
+        "specified_duration",
+        "specified_steps",
+        "case_end_time",
+        "case_total_steps",
+        "case_incremental_time",
+        "case_incremental_steps",
+        "case_step_hint",
+        "bounded_trial",
+    ]
+    window_end_s: float = Field(gt=0)
+    native_end_s: float | None = Field(None, gt=0)
+    native_step: int | None = Field(None, ge=1)
+    hint: int | None = Field(None, ge=1)
     parent_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -43,6 +64,8 @@ class Request(Strict):
     every: int | None = Field(None, ge=1, le=100_000)
     checkpoint: int | None = Field(None, ge=1, le=100_000)
     adaptive: bool = False
+    auto_time: bool = False
+    time_resume: TimeResume | None = None
     # Restored by resume only. Keep the old nominal dt and the new physical
     # subdivision state separate, including when the step cap is nearly spent.
     initial_subdivisions: Literal[1, 2, 4, 8] = 1
@@ -66,10 +89,23 @@ class Request(Strict):
     experimental: bool = False
 
     def record(self):
-        return self.model_dump(exclude={"pseudo_resume"} if self.pseudo_resume is None else set())
+        excluded = {name for name in ("pseudo_resume", "time_resume", "auto_time") if not getattr(self, name)}
+        return self.model_dump(exclude=excluded)
+
+    @model_validator(mode="before")
+    @classmethod
+    def clock_defaults(cls, data):
+        if isinstance(data, dict) and data.get("auto_time") is True:
+            data = {**data, "adaptive": True}
+            data.setdefault("retries", 1)
+        return data
 
     @model_validator(mode="after")
     def check(self):
+        if self.time_resume is not None and not self.auto_time:
+            raise ValueError("A resumed automatic time window requires --auto-time")
+        if self.auto_time and (self.mode == "steady" or self.iterations is not None or self.stop_on_target):
+            raise ValueError("--auto-time requires transient controls")
         if self.initial_subdivisions != 1 and not self.adaptive:
             raise ValueError("Resuming an adjusted time step requires adaptive stepping")
         if self.retries and not self.adaptive:
@@ -105,7 +141,7 @@ class Control(Strict):
         return record
 
 
-def _duration(req, dt):
+def _duration(req, dt, *, start_s=0.0):
     duration = Decimal(str(req.duration_s))
     nominal = Decimal(str(dt))
     # A quotient chosen automatically (e.g. 1 s / 3 steps) can land a
@@ -114,7 +150,13 @@ def _duration(req, dt):
     intervals = duration / nominal
     if intervals <= 100001:
         nearest = int(intervals.to_integral_value())
-        if 1 <= nearest <= 100000 and abs(nearest * dt - req.duration_s) <= 4 * math.ulp(req.duration_s):
+        tolerance = 4 * math.ulp(req.duration_s)
+        if req.auto_time:
+            # Data clocks accumulate round-off. For an inherited absolute
+            # target, subtracting a stored 0.03200000000000003 from 0.048
+            # must not manufacture an extra nearly-full tail session.
+            tolerance = max(tolerance, min(1e-8 * dt, 32 * math.ulp(start_s + req.duration_s)))
+        if 1 <= nearest <= 100000 and abs(nearest * dt - req.duration_s) <= tolerance:
             return nearest, dt, 0.0
     if duration / nominal > 100_000:
         raise ValueError("Duration exceeds 100000 nominal intervals; increase --dt")
@@ -169,6 +211,10 @@ def segment(req: Request, plan, control: Control, done: int, used: int):
             count = min(count, remaining - 1)
     reserve = remaining - count
     allowance = (req.max_steps - used - reserve) // count
+    if plan.get("auto_time", {}).get("fixed_physical_count"):
+        # A Case with an explicit absolute physical step target cannot
+        # consume more indices by subdividing an interval.
+        allowance = min(1, allowance)
     options = [
         n
         for n in (1, 2, 4, 8)
@@ -183,7 +229,7 @@ def segment(req: Request, plan, control: Control, done: int, used: int):
     return {**plan, "dt": dt}, applied, count
 
 
-def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
+def resolve(req: Request, info: dict, *, has_data: bool, restart=None) -> dict:
     if info["blocked"]:
         raise ValueError("Unsupported imported Case: " + ", ".join(info["blocked"]))
     release = info["release"] if req.release == "auto" else req.release
@@ -205,6 +251,11 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
     if original == "transient" and mode == "steady":
         raise ValueError("A transient Case cannot be silently downgraded to steady")
     transient = mode == "transient"
+    decision = None
+    if req.auto_time:
+        if not transient:
+            raise ValueError("Steady Case conversion needs --mode transient and either --duration or --dt")
+        req, decision = autotime.select(req, info, has_data=has_data, restart=restart, release=release)
     if transient:
         if req.iterations is not None or req.stop_on_target:
             raise ValueError("Transient uses --steps and a fixed target time, no steady early stop")
@@ -220,7 +271,7 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
         inner = req.inner or min(max(info["inner"], 1), 10_000)
         total = req.steps or 10
         if req.duration_s:
-            total, dt, tail = _duration(req, dt)
+            total, dt, tail = _duration(req, dt, start_s=decision["from_time_s"] if decision else 0.0)
         if total > req.max_steps:
             raise ValueError("Nominal steps exceed --max-steps")
         every = req.every or 1
@@ -245,6 +296,11 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
         if req.adaptive
         else total
     )
+    if decision:
+        # Check the first few boiling intervals individually. Keep longer
+        # jobs within the same session and journal size limits as manual runs.
+        preferred = min(20, math.ceil(total / 20)) if req.boiling else min(100, math.ceil(total / 4))
+        default_checkpoint = max(math.ceil(total / 999), preferred)
     checkpoint = req.checkpoint or default_checkpoint
     checkpoint = min(total, checkpoint)
     tail_session = bool(req.duration_s and tail and total > 1)
@@ -261,6 +317,8 @@ def resolve(req: Request, info: dict, *, has_data: bool) -> dict:
     if not transient and simple and info.get("pseudo_time", {}).get("active") and req.adaptive:
         raise ValueError("SIMPLE with active pseudo-time does not support automatic relaxation")
     extra = {}
+    if decision:
+        extra["auto_time"] = autotime.finalize(decision, req, total, dt, tail if req.duration_s else 0.0)
     pseudo_scale = None
     if use_pseudo:
         extra["pseudo_time"], pseudo_scale = pseudo.configure(info, req, release, has_data)

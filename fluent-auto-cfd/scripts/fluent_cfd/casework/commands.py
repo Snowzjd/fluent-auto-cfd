@@ -23,6 +23,11 @@ def _numerics(cmd):
     cmd.add_argument("--mode", choices=("inherit", "steady", "transient"), default="inherit")
     cmd.add_argument("--iterations", type=int)
     cmd.add_argument("--steps", type=int)
+    cmd.add_argument(
+        "--auto-time",
+        action="store_true",
+        help="infer an active transient target or a labelled short trial; enable bounded adjustment",
+    )
     cmd.add_argument("--dt", type=float, help="nominal physical time-step in seconds")
     cmd.add_argument(
         "--duration", type=float, dest="duration_s", help="target additional physical time in seconds"
@@ -46,7 +51,9 @@ def _numerics(cmd):
         action="store_true",
         help="adjust eligible SIMPLE relaxation, V221 automatic Coupled pseudo-time scale or transient controls",
     )
-    cmd.add_argument("--retries", type=int, default=0, help="0..3 retries per numerical failure")
+    cmd.add_argument(
+        "--retries", type=int, help="0..3 retries per segment; default 1 with --auto-time, 0 otherwise"
+    )
     cmd.add_argument("--pressure-relaxation", type=float)
     cmd.add_argument("--momentum-relaxation", type=float)
     cmd.add_argument("--residual-limit", type=float, default=1e-3)
@@ -165,6 +172,7 @@ def invoke(args, *, on_run=None):
             sha256_case=args.sha256_case,
             sha256_data=args.sha256_data,
             allow_renamed=args.allow_renamed_pair,
+            clock_details=True,
         )
         if args.fields:
             if result["case"]["format"] != "cff" or not args.data:
@@ -184,7 +192,8 @@ def invoke(args, *, on_run=None):
             **{
                 k: getattr(args, k)
                 for k in Request.model_fields
-                if k not in ("initial_subdivisions", "pseudo_resume")
+                if k not in ("initial_subdivisions", "pseudo_resume", "time_resume")
+                and not (k == "retries" and args.retries is None)
             }
         )
         common = {

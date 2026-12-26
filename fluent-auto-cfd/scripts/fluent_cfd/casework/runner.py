@@ -272,6 +272,15 @@ def _summary(req, plan, summary, readback):
     extra = {}
     if rule := plan.get("pseudo_time"):
         extra["pseudo_time"] = {**rule, "last_scale": summary[-1]["controls"]["pseudo_scale"]}
+    if schedule := plan.get("auto_time"):
+        reached = sum(part["completed"] for part in summary) == plan["total"]
+        extra["auto_time"] = {
+            **schedule,
+            "window_reached": reached,
+            "native_goal_reached": (reached and schedule["purpose"] == "inherited")
+            if schedule["purpose"] in ("limited", "inherited")
+            else None,
+        }
     return {
         **extra,
         "completed": sum(part["completed"] for part in summary),
@@ -316,10 +325,15 @@ def _local_restart(source, checkpoint: str):
 def prepare(case, output, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_data=None):
     req = req or Request()
     source = caseio.inspect(
-        case, data, sha256_case=sha256_case, sha256_data=sha256_data, allow_renamed=req.allow_renamed_pair
+        case,
+        data,
+        sha256_case=sha256_case,
+        sha256_data=sha256_data,
+        allow_renamed=req.allow_renamed_pair,
+        clock_details=req.auto_time,
     )
     info = source["case"]
-    plan = model.resolve(req, info, has_data=bool(data))
+    plan = model.resolve(req, info, has_data=bool(data), restart=source["restart"])
     if plan["mode"] == "transient":
         start = source["restart"]["time_s"] if source["restart"] else 0.0
         if min(plan["dt"], plan.get("tail_s") or plan["dt"]) <= math.ulp(
@@ -433,6 +447,8 @@ def run(
     if plan["mode"] == "transient":
         start = source["restart"]["time_s"] if source["restart"] else 0.0
         state.update(target_time_s=start + model.elapsed(plan, plan["total"]), physical_steps=0)
+        if plan.get("auto_time"):
+            state["auto_time"] = plan["auto_time"]
     atomic(root, state)
     try:
         solver = select_fluent(exe, plan["release"])

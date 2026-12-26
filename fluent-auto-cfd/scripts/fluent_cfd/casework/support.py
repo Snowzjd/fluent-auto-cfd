@@ -30,13 +30,31 @@ def preflight(
     from .phases import udf_hashes
 
     source = inspect(
-        case, data, sha256_case=sha256_case, sha256_data=sha256_data, allow_renamed=req.allow_renamed_pair
+        case,
+        data,
+        sha256_case=sha256_case,
+        sha256_data=sha256_data,
+        allow_renamed=req.allow_renamed_pair,
+        clock_details=req.auto_time,
     )
     info = source["case"]
-    plan = resolve(req, info, has_data=data is not None)
+    plan = resolve(req, info, has_data=data is not None, restart=source["restart"])
     hashes = udf_hashes(info, udf_dir)
     errors = []
     warnings = []
+    if schedule := plan.get("auto_time"):
+        if schedule["purpose"] == "trial":
+            warnings.append(
+                "No confirmed physical end time. A bounded trial is scheduled for inspection only."
+            )
+        if schedule["purpose"] == "limited":
+            warnings.append("The accepted step budget covers only part of the inherited target.")
+        if schedule["dt_source"] == "duration_partition":
+            warnings.append(
+                "Initial dt was estimated from the duration. Verify temporal resolution independently."
+            )
+        if schedule["nonuniform_boiling_tail"]:
+            warnings.append("A shorter final boiling step requires a phase inventory check.")
     if req.experimental:
         warnings.append(
             "Experimental release or build. Validate on a trusted reference before production use."

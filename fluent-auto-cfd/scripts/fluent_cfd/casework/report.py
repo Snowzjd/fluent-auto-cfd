@@ -206,6 +206,11 @@ def _html(root, checked, a, images, notes):
         "target_reached": "数值目标触发提前停止",
         "review_required": "已保存检查点，存在需要复核的差异",
     }[a["status"]]
+    clock = a.get("auto_time")
+    if clock and a["status"] == "completed":
+        status = {"trial": "已完成短试算，物理终点待确定", "limited": "已完成预算内区间，未到原生目标"}.get(
+            clock["purpose"], status
+        )
     revision = a["solver"]["version"]
     build = a["solver"]["build"]
     cards = [
@@ -262,6 +267,47 @@ def _html(root, checked, a, images, notes):
                 ),
             ]
         )
+    if clock:
+        origin = {
+            "specified_duration": "指定的新增时长",
+            "specified_steps": "指定的名义步数",
+            "case_end_time": "Case 总时间减去当前 Data 时间",
+            "case_total_steps": "Case 总步数减去当前 Data 步号",
+            "case_incremental_time": "Case 新增时长",
+            "case_incremental_steps": "Case 新增步数",
+            "case_step_hint": "上次保存的单步设置，仅用于试算",
+            "bounded_trial": "缺少有效目标，限制为短试算",
+        }[clock["origin"]]
+        dt_source = {
+            "specified": "指定步长",
+            "case": "Case 原步长",
+            "data": "Data 记录的步长",
+            "duration_partition": "按时长估计",
+        }[clock["dt_source"]]
+        if clock["parent_manifest_sha256"]:
+            dt_source = "已核对的暂停计划"
+        body.extend(
+            [
+                "<section><h2>自动时间计划</h2>",
+                _table(
+                    ["依据", "取值"],
+                    [
+                        ["计算区间来源", origin],
+                        ["初始步长来源", dt_source],
+                        ["按最大步长截断", "是" if clock["dt_capped"] else "否"],
+                        ["起始步号", clock["from_step"]],
+                        ["计划名义步数", clock["nominal_intervals"]],
+                        ["原生目标时间 / s", clock["native_end_s"]],
+                        ["原生目标步号", clock["native_step"]],
+                        ["原生剩余时长 / s", a["time_advice"]["remaining_native_time_s"]],
+                        ["原生剩余步数", a["time_advice"]["remaining_native_steps"]],
+                        ["末段尾步 / s", clock["tail_s"] or None],
+                        ["每段最多重试次数", clock["retries"]],
+                    ],
+                ),
+                "<small>采用检查点自适应。当前区间的结束时间只代表计算计划。程序不会自动延长实际观测窗口。</small></section>",
+            ]
+        )
     if a["next_checks"]:
         body.append(
             '<section class="note"><h2>需要复核</h2><ul>'
@@ -277,7 +323,7 @@ def _html(root, checked, a, images, notes):
                     ["指标", "数值"],
                     [
                         ["起始物理时间 / s", a["time_start_s"]],
-                        ["目标结束时间 / s", t["target_time_s"]],
+                        ["本次计划结束时间 / s" if clock else "目标结束时间 / s", t["target_time_s"]],
                         ["实际推进时长 / s", t["advanced_time_s"]],
                         ["实际推进物理步数", a["physical_steps"]],
                         ["物理步数上限", t["physical_step_cap"]],

@@ -91,6 +91,52 @@ def _schedule(checked, parts, records):
     }
 
 
+def clock_advice(receipt, records):
+    """Report evidence for a next decision without granting another solver run."""
+    clock = receipt["auto_time"]
+    tail = records[-3:]
+    worst = max(row["residual_max_ratio"] for row in tail)
+    if receipt["status"] == "review_required":
+        action, reason = "review", "请先解释复核差异，保留原始时间轨迹，再决定是否续算。"
+    elif receipt["status"] == "paused":
+        action, reason = "resume", "当前暂停保留了原时间计划。恢复时只推进剩余部分。"
+    elif any(row["residual_max_ratio"] > 1 for row in records):
+        action, reason = (
+            "check_inner_convergence",
+            "有物理步的末次残差超标。复核内迭代上限和时步敏感性，再决定是否延长。",
+        )
+    elif clock["purpose"] == "limited":
+        action, reason = (
+            "remaining_target",
+            "已用尽本次推进预算，原生目标仍未到达。请确认剩余物理时长或步数。",
+        )
+    elif clock["purpose"] == "trial":
+        action, reason = (
+            "specify_horizon",
+            "当前只有短试算。应依据热响应、流动时间尺度或实验观测窗口确定下一段时长。",
+        )
+    elif len(records) < 3:
+        action, reason = "inspect_history", "已记录的物理步不足三步。请先检查更长的历史，避免据此推断趋势。"
+    else:
+        action, reason = (
+            "check_time_resolution",
+            "已完成计划。建议在相同物理时刻比较不同步长下的关键场量与端口积分。",
+        )
+    return {
+        "action": action,
+        "message": reason,
+        "automatic_continuation": False,
+        "recent_steps": len(tail),
+        "recent_peak_target_ratio": worst,
+        "remaining_native_time_s": max(0.0, clock["native_end_s"] - tail[-1]["time_s"])
+        if clock["native_end_s"] is not None
+        else None,
+        "remaining_native_steps": max(0, clock["native_step"] - tail[-1]["step"])
+        if clock["native_step"] is not None
+        else None,
+    }
+
+
 def analyze(checked):
     bundle = checked["bundle"]
     info = bundle["source"]["case"]
@@ -101,6 +147,15 @@ def analyze(checked):
     meta = parts[-1]["fields"]
     warnings = sorted({w for p in parts for w in p["solver"]["warnings"]})
     actions = []
+    extra = {}
+    if clock := checked["receipt"].get("auto_time"):
+        advice = clock_advice(checked["receipt"], records)
+        extra.update(auto_time=clock, time_advice=advice)
+        actions.append(advice["message"])
+        if clock["dt_source"] == "duration_partition":
+            actions.append("初始步长来自目标时长均分。请核对局部流动、传热及相变时间尺度。")
+        if clock["nonuniform_boiling_tail"]:
+            actions.append("本次计划包含较短的沸腾尾步。需单独核查末段相分率和储量与边界流量的差异。")
     if parts[0].get("native_scheme_change") == {"before": 24, "after": 20}:
         actions.append(
             "显式转为一阶瞬态时，Fluent 在首次迭代之前把压力速度耦合从 Coupled 切换到 SIMPLE。"
@@ -192,6 +247,7 @@ def analyze(checked):
         segment_rows.append(row)
     q = [r["courant_max"] for r in records if r["courant_max"] is not None]
     return {
+        **extra,
         "schema": "case-diagnostics/v1",
         "status": checked["receipt"]["status"],
         "manifest_sha256": checked["receipt"]["manifest_sha256"],

@@ -52,13 +52,15 @@ def replay(path: Path, *, expected=None):
         signature(bound(root, name), expected_hash)
     bundle = read_json(bound(root, "case-request.json"))
     req = Request.model_validate(bundle["request"])
+    if req.auto_time:
+        _same(req.record(), bundle["request"], "automatic time controls")
     source = bundle["source"]
     if bundle.get("schema") != SCHEMA or "case-request.json" not in files:
         raise ValueError("Missing bound Case request")
     case = bound(root, "input/" + next((k for k in source["files"] if k.startswith("source.cas")), ""))
     data_name = next((k for k in source["files"] if k.startswith("source.dat")), None)
     data = bound(root, "input/" + data_name) if data_name else None
-    actual = caseio.inspect(case, data, allow_renamed=True)
+    actual = caseio.inspect(case, data, allow_renamed=True, clock_details=req.auto_time)
     # Only the isolated basename changed. The original Data reference is recorded in restart.
     if type(source.get("renamed_pair")) is not bool or (
         source["renamed_pair"] and not req.allow_renamed_pair
@@ -74,7 +76,7 @@ def replay(path: Path, *, expected=None):
     info = source["case"]
     udf = udf_hashes(info, root / "input" if info["udf"] else None)
     _same(udf, bundle["udf"], "UDF sources")
-    plan = model.resolve(req, info, has_data=data is not None)
+    plan = model.resolve(req, info, has_data=data is not None, restart=source["restart"])
     _same(plan, bundle["plan"], "solve plan")
     expected_files = {"case-request.json", *("input/" + name for name in (*source["files"], *udf))}
     control = Control(**plan["initial_control"])
@@ -250,10 +252,20 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
     if plan["mode"] == "transient":
         used = checked["receipt"]["physical_steps"]
         done = checked["receipt"]["completed"]
-        if req.get("duration_s") is not None:
+        if plan.get("duration_s") is not None:
             req.update(steps=None, duration_s=model.remaining_duration(plan, done))
         else:
             req.update(steps=remaining)
+        if schedule := plan.get("auto_time"):
+            req["time_resume"] = {
+                "purpose": schedule["purpose"],
+                "origin": schedule["origin"],
+                "window_end_s": schedule["window_end_s"],
+                "native_end_s": schedule["native_end_s"],
+                "native_step": schedule["native_step"],
+                "hint": schedule["case_step_hint"],
+                "parent_manifest_sha256": checked["receipt"]["manifest_sha256"],
+            }
         req.update(
             max_steps=req["max_steps"] - used,
             dt=plan["dt"],
