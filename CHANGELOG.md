@@ -1,3 +1,14 @@
+# Fluent Auto CFD v0.2.0
+
+**2026-12-26 · 本地开发分支 · 尚未联网发布**
+
+- 新增独立 `case` 命令组，支持 Windows 下的现有 Case 预检、Journal 预览、稳态和瞬态续算、局部数值调整、原生独立复开和离线复核。保留原有网格配置与严格 CHT 验收路径。
+- 瞬态可按目标推进时长规划步长、细分和尾步。对已有两相相变模型检查分相流量、体积分数、质量储量和复开差异。发现储量异常时停止后续推进并留存证据。
+- 按安装位置探测 Fluent，支持明确指定版本、路径和核数。提供运行状态、资源采样、保存暂停、恢复、直接停止与失败诊断。
+- 增加离线 HTML、CSV、JSON 和 PNG，包括残差、时间步、分相储量、真实单元切面和面内投影流线。可按输入归档重新计算并核对报告表格。
+
+安装使用见[现有算例操作手册](fluent-auto-cfd/references/existing-case.md)。已验证版本、实测样本和未验证范围见[验证记录](fluent-auto-cfd/references/existing-case-validation.md)。
+
 # Fluent Auto CFD v0.1.0
 
 **2026-12-13 · First public release · Apache-2.0**

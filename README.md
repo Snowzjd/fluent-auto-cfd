@@ -1,12 +1,23 @@
 # Fluent Auto CFD
 
-[Release v0.1.0](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [Skill](fluent-auto-cfd/SKILL.md)
+Local 0.2.0 branch · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
 
-A Windows command-line tool and Codex Skill for three-domain conjugate heat transfer (CHT). It checks an existing Fluent mesh, configures Ansys Fluent 2022 R1, monitors the solve and independently reopens Case/Data. You can validate example configurations without a solver. Native runs require your own matching mesh, Fluent installation and Solver license.
+Run Fluent from a Windows command line, a script or an optional [Codex Skill](fluent-auto-cfd/SKILL.md). The workflow runs independently of the desktop application and requires no AI service. Choose a trusted existing Case with optional restart Data, or use the original three-domain conjugate heat transfer (CHT) mesh workflow. Native runs require your own input, Fluent installation and Solver license.
+
+The new `case` commands inspect Case metadata, create a protected journal, supervise the solve, verify checkpoints, reopen the final fields and export a local HTML report, CSV tables and PNG plots. Native tests used Fluent 2022 R1 Build 10213. Other releases require an explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
 
 ## Installation
 
-Use 64-bit Python 3.12 on Windows. For the standalone CLI, clone this repository and run the following in PowerShell from its root. The first example checks a water–aluminum configuration only.
+Use 64-bit Python 3.12 on Windows. From this branch's source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
+
+```powershell
+python -m pip install -r requirements-case.txt
+$cli = 'fluent-auto-cfd/scripts/auto_cfd.py'
+python -B $cli case --help
+python -B $cli discover
+```
+
+For the original mesh-based CHT workflow, the smaller base environment suffices to validate a water–aluminum configuration.
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -15,7 +26,14 @@ python -B $cli config validate examples/double_pipe_cht.yaml --require-v221
 python -B $cli discover
 ```
 
-For Codex, download the [Skill ZIP](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip) and its [checksum](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip.sha256) to the same directory. From that directory, use the Python environment available to Codex.
+### Optional Skill
+
+For the new local branch, keep this checkout and point your automation at `fluent-auto-cfd/scripts/auto_cfd.py`. The Skill instructions live in `fluent-auto-cfd/SKILL.md`. The following historical installation instructions apply only to v0.1.0. That public ZIP predates the `case` commands.
+
+<details>
+<summary>Install the v0.1.0 Skill for the original CHT workflow</summary>
+
+Download the [Skill ZIP](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip) and its [checksum](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip.sha256) to the same directory. From that directory, use the Python environment available to Codex.
 
 ```powershell
 $zip = 'fluent-auto-cfd-v0.1.0.zip'
@@ -32,7 +50,25 @@ python -B "$skill/scripts/auto_cfd.py" config validate "$skill/examples/double_p
 
 Start a new Codex session and ask `$fluent-auto-cfd` to validate your configuration offline. The release ZIP contains a single Skill folder. The GitHub source archive includes the tests and additional analysis scripts. In the installed folder, use `scripts/auto_cfd.py` and `examples/` directly.
 
+</details>
+
 ## 使用说明
+
+### 从已有 Case 开始
+
+本地 0.2.0 分支可在新电脑单独安装和使用。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
+
+```powershell
+$cli = 'fluent-auto-cfd/scripts/auto_cfd.py'
+$cas = '.\inputs\model.cas.h5'
+python -B $cli case inspect --case $cas
+python -B $cli case preflight --case $cas --cores 2
+python -B $cli case plan --case $cas --output '.\runs\preview'
+```
+
+[现有算例操作手册](fluent-auto-cfd/references/existing-case.md)包括稳态、按目标时长的瞬态、自适应数值调整、已有流动沸腾模型、状态与资源、保存暂停、停止和恢复、离线复核、绘图与排错。[实测范围](fluent-auto-cfd/references/existing-case-validation.md)记录复开结果和触发储量异常复核的反例。此路径独立保留原模型和边界，计算完成、数值指标及工程验收分别判读。
+
+### 从网格和工况定义开始
 
 从已有 Fluent MSH 或 MSH.H5 开始。网格可来自任意满足输入要求的工具，包括 [Auto Meshing](https://github.com/Snowzjd/auto-meshing)。建模、网格生成与修复由上游负责。本项目可独立运行。
 

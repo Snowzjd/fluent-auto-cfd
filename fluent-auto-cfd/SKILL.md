@@ -1,11 +1,17 @@
 ---
 name: fluent-auto-cfd
-description: 从已有 Fluent 网格开始，在 Windows 上用 Ansys Fluent 2022 R1 Solver 检查输入、配置并运行三域共轭传热（CHT）稳态及短瞬态算例，核对收敛、守恒、Case/Data 复开及冷启动重复性。用于水铝双管、微通道、5 MPa 变物性超临界氮 PCHE 及其他换热器的受限回归、工程分析、失败诊断、串行参数扫描、敏感性分析及代理预测复核。
+description: 在 Windows 上运行独立的 Fluent CLI。对已有 Case/Data 检查几何和边界，受控续算稳态、瞬态与已配置的两相流动沸腾，核对独立复开、残差、相分率和储量，导出图表与数据。也可从已有网格配置三域共轭传热（CHT），执行水铝双管、微通道和 5 MPa 变物性超临界氮 PCHE 的受限回归、工程分析、失败诊断、串行参数扫描、敏感性分析及代理预测复核。
 ---
 
 # Fluent 自动仿真与智能分析
 
-先区分预检、计算、回看与规划。将 `$cli` 指向本目录的 `scripts/auto_cfd.py`。在用户指定的可写工作区运行，使用已具备所需依赖的 Windows Python 3.12。仅处理可信输入。功能和判据在 Python 工程内实现，求解交给受管的 V221 Solver。
+先区分预检、计算、回看与规划。将 `$cli` 指向本目录的 `scripts/auto_cfd.py`。在用户指定的可写工作区运行，使用已具备所需依赖的 Windows Python 3.12。仅处理可信输入。命令行工作流可独立运行，无需 AI 服务或桌面程序。
+
+## 已有 Case 或 Case/Data
+
+用户提供 `.cas` 或 `.cas.h5` 时，优先按[现有算例操作手册](references/existing-case.md)使用 `case` 子命令。先 `case inspect` 和 `case preflight`，需要预览时用 `case plan`。有授权再用 `case solve`。复核已保存的结果用 `case verify`、`case report`、`case verify-report`。这些命令与下文网格配置路径的验收规则分开。
+
+保留源文件、几何、边界、材料及相变机制。不得猜测液相和汽相，不把单相 Case 自动改造成沸腾。带有用户代码的 Case 要求先审阅其原始源码和挂接。按[实测范围](references/existing-case-validation.md)区分原生验证、试验版本和离线解析。遇到 `review_required`，保留检查点，说明原因和可核对的数据。不要仅凭残差小宣布通过。
 
 ## 接收任务
 
