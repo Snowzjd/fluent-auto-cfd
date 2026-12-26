@@ -515,6 +515,29 @@ def _reject_external_sessions():
         raise RuntimeError("External Fluent session prevents launch: " + ", ".join(active))
 
 
+def _check_tui_tail(path: Path, size: int) -> None:
+    """Stop a runaway prompt even when it keeps the console watchdog alive."""
+    if size < 160:
+        return
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0, size - 16384))
+            tail = stream.read(16384).lower()
+    except OSError:
+        # Log sharing can be temporarily denied during creation or rotation.
+        return
+    for message in (
+        b"unknown -- enter choice again",
+        b"please answer y[es] or n[o]",
+        b"please answer yes or no",
+    ):
+        if tail.count(message) >= 6:
+            raise RuntimeError(
+                "Fluent repeated an interactive prompt. Check the journal and solver version "
+                f"({path.name}, {message.decode('ascii')})"
+            )
+
+
 def _progress_marker(console: Path, transcript: Path) -> tuple[int, int]:
     def size(path):
         try:
@@ -576,6 +599,9 @@ def _supervise(job, console, transcript, resources, started, timeout_s, startup_
 
         marker = _progress_marker(console, transcript)
         if marker != previous:
+            for path, size, old_size in zip((console, transcript), marker, previous, strict=True):
+                if size > old_size:
+                    _check_tui_tail(path, size)
             previous = marker
             last_progress = now
         has_started = has_started or marker[1] > 0

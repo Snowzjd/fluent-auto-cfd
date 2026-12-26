@@ -132,6 +132,10 @@ def _accepted(folder, source, req, plan, control, before, count, *, first, basel
     _check_controls(final_info, control, info, plan)
     parsed = evidence.parse(text, info, req, plan, control, initial, final, count=count, paused=paused)
     meta = fields.audit(folder / "final.cas.h5", folder / "final.dat.h5", final_info, measure=measure)
+    if final_info.get("phases") and final_info["phases"].get("rpi"):
+        meta["rpi_walls"] = fields.rpi_walls(
+            folder / "final.cas.h5", folder / "final.dat.h5", final_info, parsed["records"][-1]["heat_w"]
+        )
     return {
         "initial": initial,
         "final": final,

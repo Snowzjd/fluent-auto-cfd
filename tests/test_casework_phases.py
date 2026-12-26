@@ -23,7 +23,119 @@ def interaction(kind="evaporation-condensation", model="vof"):
      ((2 phase-domain gas) (material . water-vapor))
      ((3 phase-domain water) (material . water-liquid)))"""
     }
+    if kind == "boiling" and model in ("eulerian", "multi-fluid"):
+        values["mp/boiling-model?"] = "#t"
+        values["domains"] = values["domains"].replace("(mass-transfer ",
+            "(heat-coeff (gas water (two-resistance))) (mass-transfer ")
     return cfg, values
+
+
+def rpi_case():
+    cfg, values = interaction("boiling", "multi-fluid")
+    values["mp/boiling/rpi-model?"] = "#t"
+    values["domains"] = values["domains"].replace(
+        "(evap-cond-model-option (evap-cond-lee . #f))",
+        "(bubble-departure-diameter (tolubinski-kostanchuk . #f)) "
+        "(bubble-departure-frequency (cole . #f)) "
+        "(nucleate-site-density (lemmert-chawla . #f)) "
+        "(area-influence-coeff (delvalle-kenning . #f))",
+    )
+    return cfg, values
+
+
+def test_active_rpi():
+    cfg, values = rpi_case()
+    blocked = []
+    checked = phases.phases(cfg, values, blocked)
+    assert not blocked and checked["rpi"] and checked["liquid"] == "water"
+    assert checked["wall_laws"]["bubble-departure-frequency"] == "cole"
+    assert checked["wall_heat"] == "two-resistance"
+    values["mp/boiling-model?"] = "#f"
+    phases.phases(cfg, values, blocked)
+    assert "wall-boiling-switch-inactive" in blocked
+
+
+@pytest.mark.parametrize(("before", "after", "reason"), [
+    ("two-resistance", "none", "wall-boiling-needs-interphase-heat-exchange"),
+    ("gas water", "gas other", "wall-boiling-needs-interphase-heat-exchange"),
+    ("nucleate-site-density", "unrelated", "rpi-missing-nucleate-site-density"),
+    ("cole", "none", "rpi-missing-bubble-departure-frequency"),
+])
+def test_unconfirmed_rpi_input_blocks_the_solver(before, after, reason):
+    cfg, values = rpi_case()
+    values["domains"] = values["domains"].replace(before, after)
+    blocked = []
+    phases.phases(cfg, values, blocked)
+    assert reason in blocked
+
+
+def test_rpi_face_sums_match_tui_and_withhold_mismatch(tmp_path):
+    import h5py
+
+    case, data = tmp_path / "input.cas.h5", tmp_path / "input.dat.h5"
+    with h5py.File(case, "w") as cf, h5py.File(data, "w") as df:
+        topo = cf.create_group("meshes/1/faces/zoneTopology")
+        topo["id"], topo["minId"], topo["maxId"] = [5, 4, 1], [4, 2, 1], [6, 3, 1]
+        group = df.create_group("results/1/phase-1/faces")
+        for i, code in enumerate(fields._WALL_RATES.values()):
+            for lo,hi in ((2,2),(3,6)):
+                ds = group.create_dataset(code+"/"+str(lo), data=np.full(hi-lo+1, float(i+1)))
+                ds.attrs["minId"], ds.attrs["maxId"] = lo, hi
+    info = {"dimension":3, "faceCount":6, "phases":{"rpi":True},
+            "zones":[{"kind":"wall","name":"heater","id":4},{"kind":"wall","name":"side","id":5}]}
+    values=fields.rpi_walls(case,data,info,{"heater":20.0,"side":30.0})
+    assert values["heater"]["rpi_status"] == "verified"
+    assert values["heater"]["rpi_evaporation_w"] == 2
+    assert values["side"]["rpi_quenching_w"] == 6
+    values=fields.rpi_walls(case,data,info,{"heater":40.0})
+    assert values["heater"]["rpi_status"] == "mismatch"
+    assert "rpi_evaporation_w" not in values["heater"]
+    assert values["side"]["rpi_status"] == "unavailable"
+    assert fields.rpi_walls(case,data,{**info,"dimension":2},{})=={}
+    with h5py.File(data,"r+") as f:
+        f["results/1/phase-1/faces/SV_EVAP_FLUX/3"].attrs["minId"]=2
+    with pytest.raises(ValueError, match="face array"):
+        fields.rpi_walls(case,data,info,{})
+
+
+def test_eulerian_ports_verify_phase_heading_and_do_not_report_missing_matter():
+    from fluent_cfd.casework import evidence, journal
+
+    cfg, settings = rpi_case()
+    info = {"phases": phases.phases(cfg, settings, []),
+            "zones": [{"name": "enter", "kind": "velocity-inlet"}]}
+    batch = journal._reports(info)
+    assert not any("mixture temperature" in command for command in batch)
+    assert sum("temperature no" in command for command in batch) == 2
+    text = """     mixture
+     Area-Weighted Average
+     Static Pressure [Pa]
+     ----- -----
+     enter  1250.3
+     water
+     Mass-Weighted Average
+     Static Temperature [K]
+     ----- -----
+     enter   372
+     gas
+     Mass-Weighted Average
+     Static Temperature [K]
+     ----- -----
+     enter   0
+"""
+    masses = [{"enter":1}, {"enter":1}, {"enter":0}]
+    args = info, masses, ["enter"]
+    out = evidence._eulerian_ports(text, *args)
+    assert out["pressure_pa"]["enter"] == 1250.3
+    assert out["liquid_temperature_k"]["enter"] == 372
+    assert not out["vapor_temperature_k"]
+    with pytest.raises(ValueError, match="surface report"):
+        evidence._eulerian_ports(text.replace("gas", "mist"), *args)
+    with pytest.raises(ValueError, match="Duplicate surface report"):
+        evidence._eulerian_ports(text+text, *args)
+    masses[-1]["enter"] = 0.05
+    with pytest.raises(ValueError, match="Nonpositive"):
+        evidence._eulerian_ports(text, *args)
 
 
 def test_active_phase_model_and_ids():

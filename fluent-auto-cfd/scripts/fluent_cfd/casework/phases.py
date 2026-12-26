@@ -42,12 +42,35 @@ def phases(cfg: str, values: dict, blocked: list) -> dict | None:
         name = "vof-lee"
     elif model in ("eulerian", "eulerian-model", "multi-fluid") and kind in ("boiling", "wall-boiling"):
         name = "eulerian-boiling"
+        closures = {}
+        if values.get("mp/boiling/rpi-model?") == "#t":
+            for key in ("bubble-departure-diameter", "bubble-departure-frequency",
+                        "nucleate-site-density", "area-influence-coeff"):
+                law = re.search(r"\(" + key + r"\s+\(([\w-]+)\b", raw)
+                if not law or law[1] == "none":
+                    blocked.append("rpi-missing-" + key)
+                else:
+                    closures[key] = law[1]
+        if values.get("mp/boiling-model?") != "#t":
+            blocked.append("wall-boiling-switch-inactive")
+        heat = re.findall(r"\(heat-coeff\s+\(([^\s()]+)\s+([^\s()]+)\s+\(([\w-]+)", raw)
+        if (
+            len(heat) != 1
+            or heat[0][2] == "none"
+            or set(heat[0][:2]) not in (set(domains.values()), {str(k) for k in domains})
+        ):
+            blocked.append("wall-boiling-needs-interphase-heat-exchange")
     else:
         blocked.append("unrecognized-boiling-mechanism")
         name = kind
     return {
         "model": model,
         "mechanism": name,
+        **({
+            "wall_heat": heat[0][2] if len(heat) == 1 else None,
+            "wall_laws": closures,
+            "rpi": values.get("mp/boiling/rpi-model?") == "#t",
+        } if name == "eulerian-boiling" else {}),
         "liquid_id": liquid,
         "vapor_id": vapor,
         "liquid": domains[liquid],

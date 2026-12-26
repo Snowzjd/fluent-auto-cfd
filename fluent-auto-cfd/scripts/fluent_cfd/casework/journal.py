@@ -52,9 +52,19 @@ def _reports(info):
         names = ["mixture", phase["liquid"], phase["vapor"]]
         if len(set(names)) != 3 or any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]{0,75}", n) for n in names):
             raise ValueError("Invalid phase names")
-        return [f"/report/fluxes/mass-flow {n} yes no" for n in names] + [
+        result = [f"/report/fluxes/mass-flow {n} yes no" for n in names] + [
             "/report/fluxes/heat-transfer mixture yes no"
         ]
+        if phase.get("mechanism") == "eulerian-boiling":
+            for zone in open_ports(info)[:12]:
+                if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_.:-]{0,75}", zone):
+                    raise ValueError("Unusable surface name")
+                result.append(f"/report/surface-integrals/area-weighted-avg {zone} () mixture pressure no")
+                result.extend(
+                    f"/report/surface-integrals/mass-weighted-avg {zone} () {name} temperature no"
+                    for name in names[1:]
+                )
+        return result
     result = ["/report/fluxes/mass-flow yes no"]
     if info["energy"]:
         result.append("/report/fluxes/heat-transfer yes no")

@@ -186,6 +186,25 @@ def _surface(text, label, unit):
     return values
 
 
+def _eulerian_ports(text, info, masses, ports):
+    """Keep phase identity and omit undefined zero-flow temperatures."""
+    result = {}
+    for index, key in enumerate(("mixture", "liquid", "vapor")):
+        phase = "mixture" if not index else info["phases"][key]
+        label = "Mass-Weighted Average" if index else "Area-Weighted Average"
+        field = "Static Temperature" if index else "Static Pressure"
+        heading = re.escape(phase) + r"[ \t]*\n[ \t]*" + label + r"[ \t]*\n[ \t]*" + field
+        rows = _surface(text, heading, "K" if index else "Pa")
+        if set(rows) != set(ports):
+            raise ValueError(f"Missing or unexpected {key} surface report")
+        if index:
+            rows = {z: value for z, value in rows.items() if abs(masses[index][z]) > 1e-15}
+            if any(value <= 0 for value in rows.values()):
+                raise ValueError("Nonpositive temperature at a flowing phase port")
+        result[key + "_temperature_k" if index else "pressure_pa"] = rows
+    return result
+
+
 def flux(text, info):
     masses = _fluxes(text, "Mass Flow Rate", "kg/s")
     mp = info["phases"]
@@ -221,6 +240,8 @@ def flux(text, info):
             a, b = masses[1][z], masses[2][z]
             if abs(total - a - b) > 1e-6 * max(abs(total), abs(a), abs(b), 1e-14):
                 raise ValueError("Boundary phase mass flows do not sum to mixture")
+        if ports and mp.get("mechanism") == "eulerian-boiling":
+            result.update(_eulerian_ports(text, info, masses, ports[:12]))
         return result
     if info["energy"]:
         heat = _fluxes(text, "Total Heat Transfer Rate", "W")

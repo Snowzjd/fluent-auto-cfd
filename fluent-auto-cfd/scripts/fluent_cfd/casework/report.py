@@ -108,6 +108,8 @@ def _tables(checked, analysis, root, verify=None):
                         "zone_id": z["id"],
                         "zone_type": z["kind"],
                         "zone": name,
+                        **(part.get("fields", {}).get("rpi_walls", {}).get(name, {})
+                           if r is part["records"][-1] else {}),
                         **{
                             k: r.get(k, {}).get(name)
                             for k in (
@@ -117,6 +119,7 @@ def _tables(checked, analysis, root, verify=None):
                                 "vapor_kg_s",
                                 "pressure_pa",
                                 "temperature_k",
+                                *(("liquid_temperature_k", "vapor_temperature_k") if "liquid_temperature_k" in r else ()),
                             )
                         },
                     }
@@ -373,12 +376,28 @@ def _html(root, checked, a, images, notes):
                 "<small>二维仅报告面积加权量。空项表示条件不足。质量收支使用步末流量近似，未包含未声明的外部源项。</small></section>",
             ]
         )
+    if walls := a.get("rpi_walls"):
+        body.append(
+            "<section><h2>末态 RPI 壁面热流 · W</h2>"
+            + _table(
+                ["壁面", "液相", "淬冷", "蒸发", "汽相", "分项和减总量", "核对"],
+                [[name, wall.get("rpi_liquid_w"), wall.get("rpi_quenching_w"),
+                  wall.get("rpi_evaporation_w"), wall.get("rpi_vapor_w"),
+                  wall.get("rpi_sum_minus_report_w"),
+                  {"verified": "相符", "mismatch": "偏差超限", "unavailable": "缺项"}[wall["rpi_status"]]]
+                 for name, wall in walls.items()],
+            )
+            + "<small>仅统计三维检查点。四项按原始壁面编号直接求和，与同一步 Fluent 壁面总热流核对。"
+              "分项缺失或不符时保留总量，请核对辐射等额外热传递。</small></section>"
+        )
     ports = open_ports(info)
     if ports:
         body.append(
             "<section><h2>末态端口</h2>"
             + _table(
-                ["区域", "质量流量 kg/s", "总热流 W", "静压 Pa", "静温 K", "液相 kg/s", "汽相 kg/s"],
+                ["区域", "质量流量 kg/s", "总热流 W", "静压 Pa",
+                 *(["液相静温 K", "汽相静温 K"] if "liquid_temperature_k" in last else ["静温 K"]),
+                 "液相 kg/s", "汽相 kg/s"],
                 [
                     [
                         z,
@@ -388,7 +407,7 @@ def _html(root, checked, a, images, notes):
                                 "mass_kg_s",
                                 "heat_w",
                                 "pressure_pa",
-                                "temperature_k",
+                                *(("liquid_temperature_k", "vapor_temperature_k") if "liquid_temperature_k" in last else ("temperature_k",)),
                                 "liquid_kg_s",
                                 "vapor_kg_s",
                             )

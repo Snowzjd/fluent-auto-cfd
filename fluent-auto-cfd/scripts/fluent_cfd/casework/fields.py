@@ -180,6 +180,10 @@ def fields(case_path: Path, data_path: Path, info: dict):
                     out[name + "_temperature_k"] = read("SV_T", phase)
                     if np.any(out[name + "_temperature_k"][fluid] <= 0):
                         raise ValueError("Nonpositive phase temperature")
+            if eulerian:
+                sat = read("SV_SAT_TEMPERATURE", optional=True)
+                if sat is not None and np.all(sat[fluid] > 0):
+                    out["saturation_temperature_k"] = sat
             for key, var, phase in [
                 ("prior_vapor_fraction", "SV_VOF_M1", mp["vapor_id"]),
                 ("mass_transfer_raw", "SV_MASS_TRANSFER", 1),
@@ -189,6 +193,82 @@ def fields(case_path: Path, data_path: Path, info: dict):
                 if v is not None:
                     out[key] = v
     return fluid, out
+
+
+_WALL_RATES = {
+    "rpi_evaporation_w": "SV_EVAP_FLUX",
+    "rpi_quenching_w": "SV_QUENCH_FLUX",
+    "rpi_liquid_w": "SV_LIQUID_PHASE_FLUX",
+    "rpi_vapor_w": "SV_VAPOR_PHASE_FLUX",
+}
+
+
+def _wall_window(group, start, end, count):
+    """Sum a contiguous native zone. Read only overlapping slices of a split field."""
+    last, values = 0, []
+    for name in sorted(group, key=lambda k: _single(_safe(group, k).attrs, "minId")):
+        ds = _safe(group, name)
+        lo, hi = _single(ds.attrs, "minId") - 1, _single(ds.attrs, "maxId")
+        if not last <= lo < hi <= count or ds.shape != (hi - lo,) or ds.dtype.kind != "f":
+            raise ValueError("Invalid RPI face array")
+        last = hi
+        if hi <= start or end <= lo:
+            continue
+        if lo > start:
+            return None
+        while start < min(hi, end):
+            stop = min(start + 65536, hi, end)
+            a = ds[start-lo:stop-lo]
+            if not np.isfinite(a).all():
+                raise ValueError("Nonfinite wall heat contribution")
+            values.append(float(np.sum(a, dtype=np.float64)))
+            start = stop
+    return math.fsum(values) if start == end else None
+
+
+def rpi_walls(case_path, data_path, info, native):
+    """Use 3D face-integrated components only when their sum matches Fluent."""
+    mp = info.get("phases")
+    if not mp or not mp.get("rpi") or info["dimension"] != 3:
+        return {}
+    walls = {z["id"]: z["name"] for z in info["zones"] if z["kind"] == "wall"}
+    result = {}
+    with h5py.File(case_path, "r") as case, h5py.File(data_path, "r") as data:
+        topo = _safe(case, "meshes/1/faces/zoneTopology")
+        base = _safe(data, "results/1/phase-1")
+        if "faces" not in base:
+            return {}
+        faces = _safe(base, "faces")
+        count = info["faceCount"]
+        ids, starts, ends = (_array(topo, k) for k in ("id", "minId", "maxId"))
+        spans = sorted(zip(starts, ends, ids, strict=True))
+        previous = 0
+        for start, end, zone_id in spans:
+            start, end = int(start) - 1, int(end)
+            if not previous <= start < end <= count:
+                raise ValueError("Overlapping or invalid face zones")
+            previous = end
+            if int(zone_id) not in walls:
+                continue
+            zone = walls[int(zone_id)]
+            if zone in result:
+                raise ValueError("Duplicate wall heat report")
+            row = {}
+            for key, code in _WALL_RATES.items():
+                if code in faces:
+                    row[key] = _wall_window(_safe(faces, code), start, end, count)
+            if zone not in native or len(row) != 4 or None in row.values():
+                result[zone] = {"rpi_status": "unavailable"}
+                continue
+            difference = math.fsum(row.values()) - native[zone]
+            scale = max(abs(native[zone]), math.fsum(map(abs, row.values())))
+            match = math.isfinite(difference) and abs(difference) <= 1e-8 + 5e-6 * scale
+            result[zone] = {
+                "rpi_status": "verified" if match else "mismatch",
+                "rpi_sum_minus_report_w": difference,
+                **(row if match else {}),
+            }
+    return result
 
 
 def _limits(data):

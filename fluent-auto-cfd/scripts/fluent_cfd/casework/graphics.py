@@ -194,6 +194,18 @@ def series(checked, root):
                     discrete=True,
                 )
             )
+    if "liquid_temperature_k" in samples[-1]:
+        y = {}
+        for key, role in (("liquid_temperature_k", "Liquid"), ("vapor_temperature_k", "Vapor")):
+            for port in sorted({name for r in samples for name in r[key]}):
+                y[f"{role} / {port}"] = [r[key].get(port) for r in samples]
+        if y:
+            paths.append(_line_plot(
+                root / "ports.png",
+                "Phase temperatures at ports",
+                "Native mass-weighted static temperature. No temperature inferred for zero flow.",
+                x, y, xlabel=xlabel, ylabel="Temperature [K]",
+            ))
     if "temperature_k" in samples[-1]:
         y = {k: [r["temperature_k"][k] for r in samples] for k in samples[-1]["temperature_k"]}
         paths.append(

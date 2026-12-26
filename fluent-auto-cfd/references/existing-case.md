@@ -183,7 +183,9 @@ $run = '.\runs\transient-01'
 `--boiling` 只接收已有**瞬态、能量方程、两个相域和一组可辨识相间传递**的 Case。通过活动域及相间作用识别液相和汽相，主相次序可以不同。不会根据文件名猜测相别，也不会生成或替换热边界、相变常数和饱和温度。
 
 - VOF 分支要求已有蒸发冷凝与 Lee 机制。对照 [Ansys 蒸发冷凝理论](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/flu_th/flu_th_sec_mp_evap_cond.html)核查方向、常数和饱和条件。体积分数传输及时间分辨率还应参考目标版本的 [VOF 设置说明](https://ansyshelp.ansys.com/public/Views/Secured/corp/v252/en/flu_ug/flu_ug_sec_mphase_using_steps_vof.html)。
-- 已配置的 Eulerian 壁面沸腾路径只识别受支持的域与传递结构。RPI 子模型的热流分配、液体过冷度、壁面与相间模型须另按 [Ansys 沸腾理论](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/flu_th/flu_th_sec_boiling.html)核对。本分支只完成合成数据测试，尚无真实 Eulerian/RPI 求解验证。
+- 已配置的 Eulerian 壁面沸腾路径只识别受支持的域与传递结构。RPI 子模型的热流分配、液体过冷度、壁面与相间模型须另按 [Ansys 沸腾理论](https://ansyshelp.ansys.com/public/Views/Secured/corp/v251/en/flu_th/flu_th_sec_boiling.html)核对。目前验证到 V221 三维双相水通道的短时续算。导入时需要确认两相传质方向、壁面沸腾开关、相间换热，以及 RPI 的气泡脱离直径、频率、成核点密度与影响面积模型。出现 `rpi-missing-` 等预检原因时，应在原 Case 中核实模型。
+- 已保存的三维 RPI 检查点按原面编号累加 `SV_EVAP_FLUX`、`SV_QUENCH_FLUX`、`SV_LIQUID_PHASE_FLUX`、`SV_VAPOR_PHASE_FLUX`。这些量在本次 V221 测试中是按面集成的瓦数。每个面区的分项之和减去同一步 Fluent 总热流，容差为 1e-8 W 加相对尺度的 5e-6，相对尺度取总热流绝对值和各分项绝对值之和的较大值。分项无法配对时留空。见 `zone-fluxes.csv` 的 `rpi_status` 和 `analysis.json` 的 `rpi_walls`。未保存检查点的中间步骤不插值。`verified` 只说明这项算术核对通过。
+- 建议将分相速度、温度、体积分数、热流与两相储量一起核对。入口有蒸汽时，仅从汽相含量不能推断壁面是否正在蒸发。用 `--auto-time` 继承原时间目标与原步长，并参考 Case 的步内迭代上限。与 `--adaptive` 合用时可触发有界调整。遇到原生命令反复等待确认时，受管进程会停止并留存日志。
 - 以上官方文档用于理解物理模型。实际版本的 TUI、字段和验收范围以本机预检、原生日志和[验证记录](existing-case-validation.md)为准。
 
 推荐从可信配套 Data 做一个短窗，先用原 Case 步长。以下示例的物理时长需改为适合自己的工况。

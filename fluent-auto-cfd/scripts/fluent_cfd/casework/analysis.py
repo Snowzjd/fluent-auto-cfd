@@ -273,6 +273,7 @@ def analyze(checked):
         "global_courant_max": max(q) if q else None,
         "final": records[-1],
         "field_ranges": meta["ranges"],
+        **({"rpi_walls": meta["rpi_walls"]} if "rpi_walls" in meta else {}),
         "inlet_outlet_dp_pa": pressure_drop(records[-1], info),
         "outlet_net_vapor_mass_fraction": net_quality(records[-1], info),
         "phases": info["phases"],
