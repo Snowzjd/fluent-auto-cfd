@@ -6,6 +6,8 @@ Run Fluent from a Windows command line, a script or an optional [Codex Skill](fl
 
 The new `case` commands inspect Case metadata, create a protected journal, supervise the solve, verify checkpoints, reopen the final fields and export a local HTML report, CSV tables and PNG plots. Native tests used Fluent 2022 R1 Build 10213. Other releases require an explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
 
+For a transient Case, `--auto-time` reads the active duration setting on supported V221 fixed-step CFF inputs, accounts for the restart clock and plans bounded adaptive work. Review `plan.auto_time.purpose` before solving. A trial or a budget-limited interval can finish without reaching a physical endpoint.
+
 ## Installation
 
 Use 64-bit Python 3.12 on Windows. From this branch's source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
@@ -65,6 +67,8 @@ python -B $cli case inspect --case $cas
 python -B $cli case preflight --case $cas --cores 2
 python -B $cli case plan --case $cas --output '.\runs\preview'
 ```
+
+已有瞬态 Case 可给 `case preflight`、`case plan` 和 `case solve` 添加 `--auto-time`，省略时长、步数和步长。先在 `plan.auto_time` 核对活动目标、续算时钟和步长来源。`trial` 和 `limited` 分别表示短试算和受预算限制的部分推进。详见[自动规划瞬态时间](fluent-auto-cfd/references/existing-case.md#自动规划瞬态时间)。
 
 [现有算例操作手册](fluent-auto-cfd/references/existing-case.md)包括稳态、按目标时长的瞬态、自适应数值调整、已有流动沸腾模型、状态与资源、保存暂停、停止和恢复、离线复核、绘图与排错。[实测范围](fluent-auto-cfd/references/existing-case-validation.md)记录复开结果和触发储量异常复核的反例。此路径独立保留原模型和边界，计算完成、数值指标及工程验收分别判读。
 

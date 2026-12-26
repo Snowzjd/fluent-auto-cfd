@@ -11,6 +11,8 @@ description: 在 Windows 上运行独立的 Fluent CLI。对已有 Case/Data 检
 
 用户提供 `.cas` 或 `.cas.h5` 时，优先按[现有算例操作手册](references/existing-case.md)使用 `case` 子命令。先 `case inspect` 和 `case preflight`，需要预览时用 `case plan`。有授权再用 `case solve`。复核已保存的结果用 `case verify`、`case report`、`case verify-report`。这些命令与下文网格配置路径的验收规则分开。
 
+已有瞬态 Case 要求自动确定时长及步长时，使用 `--auto-time`。核对 `plan.auto_time` 中的目标、来源、预算和起点。区分继承目标、短试算与部分推进。稳态转瞬态需显式指定 `--mode transient`，同时给出 `--duration` 或 `--dt`。暂停时按原计划恢复。报告明确列出实际到达的时间、步号和未完成的目标。
+
 保留源文件、几何、边界、材料及相变机制。不得猜测液相和汽相，不把单相 Case 自动改造成沸腾。带有用户代码的 Case 要求先审阅其原始源码和挂接。按[实测范围](references/existing-case-validation.md)区分原生验证、试验版本和离线解析。遇到 `review_required`，保留检查点，说明原因和可核对的数据。不要仅凭残差小宣布通过。
 
 ## 接收任务
