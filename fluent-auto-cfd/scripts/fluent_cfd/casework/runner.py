@@ -351,6 +351,7 @@ def prepare(case, output, *, data=None, req=None, udf_dir=None, sha256_case=None
     for k, p in inputs.items():
         snapshot(p, staging / k, digests[k])
     bundle = {"schema": SCHEMA, "request": req.record(), "plan": plan, "source": source, "udf": udf}
+    bundle["clock_format"] = journal.CLOCK_FORMAT
     document(root / "case-request.json", bundle)
     return root, bundle, inputs
 

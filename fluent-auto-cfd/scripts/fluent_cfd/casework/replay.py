@@ -16,7 +16,9 @@ def _same(left, right, label):
         raise ValueError(f"Recomputed {label} differs from the archived evidence")
 
 
-def _verify_command(folder, plan, text, solver_sha):
+def _verify_command(folder, plan, text, solver_sha, legacy_clock):
+    if legacy_clock:
+        text = journal.legacy_clock_text(text)
     if (folder / "run.jou").read_bytes() != text.encode("ascii"):
         raise ValueError("Journal does not match the closed numerical plan")
     receipt = read_json(folder / "execution.json")
@@ -51,6 +53,9 @@ def replay(path: Path, *, expected=None):
             raise ValueError("Missing or malformed Case evidence checksum")
         signature(bound(root, name), expected_hash)
     bundle = read_json(bound(root, "case-request.json"))
+    legacy_clock = "clock_format" not in bundle
+    if not legacy_clock and bundle["clock_format"] != journal.CLOCK_FORMAT:
+        raise ValueError("Unrecognized Journal clock format")
     req = Request.model_validate(bundle["request"])
     if req.auto_time:
         _same(req.record(), bundle["request"], "automatic time controls")
@@ -100,7 +105,7 @@ def replay(path: Path, *, expected=None):
         if count <= 0:
             raise ValueError("Extra solve session after target")
         text = journal.solve(info, effective, control, source=checkpoint, count=count)
-        _verify_command(folder, plan, text, manifest["solver_sha256"])
+        _verify_command(folder, plan, text, manifest["solver_sha256"], legacy_clock)
         for ref, local in runner._local_restart(source, checkpoint).items():
             signature(folder / local, files[ref])
             expected_files.add(f"{name}/{local}")
@@ -182,7 +187,7 @@ def replay(path: Path, *, expected=None):
     readback = None
     if status != "paused":
         reopen = directory(root / "reopen")
-        _verify_command(reopen, plan, journal.reopen(info, checkpoint), manifest["solver_sha256"])
+        _verify_command(reopen, plan, journal.reopen(info, checkpoint), manifest["solver_sha256"], legacy_clock)
         for ref, local in runner._local_restart(source, checkpoint).items():
             signature(reopen / local, files[ref])
             expected_files.add(f"reopen/{local}")

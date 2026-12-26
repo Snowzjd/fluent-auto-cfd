@@ -14,8 +14,21 @@ _ALLOWED_INPUT = re.compile(r"^\.\./(?:input/source\.cas(?:\.h5)?|part-[0-9]{4}/
 _CLOCK = "(rpgetvar 'flow-time) (rpgetvar 'time-step) (rpgetvar 'physical-time-step)"
 
 
+CLOCK_FORMAT = "scheme-readable"
+
+
 def _clock(label):
-    return f'(format #t "CFDW_{label} ~a ~a ~a~%" {_CLOCK})'
+    # Fluent V221 displays only eight significant digits with ~a. Scheme's
+    # readable representation retains sub-step precision at large times.
+    return f'(format #t "CFDW_{label} ~s ~a ~s~%" {_CLOCK})'
+
+
+def legacy_clock_text(text):
+    """Recreate the old clock markers only when replaying a pre-marker archive."""
+    for label in ("START", "END", "SAVED"):
+        marker = _clock(label)
+        text = text.replace(marker, marker.replace("~s ~a ~s", "~a ~a ~a"))
+    return text
 
 
 def _read(info, path, data):

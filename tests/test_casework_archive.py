@@ -414,6 +414,39 @@ def test_no_optional_missing_hash_in_manifest(tmp_path, monkeypatch):
         replay(root)
 
 
+def test_precise_clock_marker_is_bound_to_journals_and_v1_replay(tmp_path, monkeypatch):
+    root, _ = fixture_run(tmp_path, monkeypatch)
+    request = root / "case-request.json"
+    index = root / "case-manifest.json"
+    bundle = json.loads(request.read_text(encoding="utf-8"))
+    manifest = json.loads(index.read_text(encoding="utf-8"))
+    assert bundle["clock_format"] == "scheme-readable"
+
+    def rewrite_bundle():
+        request.write_text(json.dumps(bundle), encoding="utf-8")
+        manifest["files"][request.name] = signature(request)
+        index.write_text(json.dumps(manifest), encoding="utf-8")
+
+    for name in ("part-0001/run.jou", "reopen/run.jou"):
+        assert b"CFDW_START ~s ~a ~s~%" in (root / name).read_bytes()
+
+    bundle["clock_format"] = "unsafe"
+    rewrite_bundle()
+    with pytest.raises(ValueError, match="Journal clock"):
+        replay(root)
+    del bundle["clock_format"]
+    rewrite_bundle()
+    with pytest.raises(ValueError, match="Journal"):
+        replay(root)
+    # Earlier v1 archives used display precision for all three markers.
+    for name in ("part-0001/run.jou", "reopen/run.jou"):
+        file = root / name
+        file.write_bytes(file.read_bytes().replace(b"~s ~a ~s~%", b"~a ~a ~a~%"))
+        manifest["files"][name] = signature(file)
+    rewrite_bundle()
+    assert replay(root)["receipt"]["verified"]
+
+
 def test_no_manifest_traversal(tmp_path, monkeypatch):
     root, _ = fixture_run(tmp_path, monkeypatch)
     p = root / "case-manifest.json"
