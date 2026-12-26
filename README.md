@@ -10,6 +10,8 @@ For a transient Case, `--auto-time` reads the active duration setting on support
 
 ## Installation
 
+For existing Case files, the [Windows x64 console ZIP](CASE_PORTABLE.md) runs `discover` and the full `case` group without a separate Python or desktop installation. Extract the entire archive, keep the runtime directory with the executable and run `.\AutoCFD.exe case --help`. The source checkout below includes all original mesh, study and batch commands.
+
 Use 64-bit Python 3.12 on Windows. From this branch's source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
 
 ```powershell
