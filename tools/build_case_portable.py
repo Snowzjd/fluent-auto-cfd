@@ -78,7 +78,12 @@ def notices(folder: Path):
     shutil.copyfile(ROOT / "CASE_PORTABLE.md", folder / "README.md")
     refs = folder / "fluent-auto-cfd" / "references"
     refs.mkdir(parents=True)
-    for doc in ("existing-case.md", "existing-case-validation.md", "execution.md", "double-pipe.md"):
+    for doc in (
+        "existing-case.md",
+        "existing-case-validation.md",
+        "execution.md",
+        "double-pipe.md",
+    ):
         shutil.copyfile(APP / "references" / doc, refs / doc)
 
 
