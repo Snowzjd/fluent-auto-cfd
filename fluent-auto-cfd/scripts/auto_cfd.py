@@ -14,6 +14,8 @@ def parser():
     actions.add_parser("discover", help="list verified launchers without starting Fluent")
     from fluent_cfd.config import commands
     commands.register(actions)
+    from fluent_cfd.casework import commands as case_commands
+    case_commands.register(actions)
     from fluent_cfd.batch import commands as batch_commands
     batch_commands.register(actions)
     from fluent_cfd.diagnostics import commands as diagnostic_commands
@@ -125,6 +127,9 @@ def parser():
 
 
 def invoke(args, *, on_run=None):
+    if args.command == "case":
+        from fluent_cfd.casework import commands as case_commands
+        return case_commands.invoke(args, on_run=on_run)
     from fluent_cfd import environment, pipeline
     from fluent_cfd.diagnostics import commands as diagnostic_commands
     if args.command in diagnostic_commands.COMMANDS:

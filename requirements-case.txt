@@ -1,0 +1,5 @@
+-r requirements.txt
+# Optional existing-Case workflow and field graphics. No vendor numerical tables.
+numpy>=2,<3
+h5py>=3.12,<4
+matplotlib>=3.9,<4

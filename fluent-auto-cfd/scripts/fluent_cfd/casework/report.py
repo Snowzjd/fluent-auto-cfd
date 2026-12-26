@@ -1,0 +1,239 @@
+"""Self-contained, local engineering report from a verified existing-Case archive."""
+from __future__ import annotations
+
+from base64 import b64encode
+import csv
+from html import escape
+import math
+from pathlib import Path
+
+import numpy as np
+
+from ..results import document
+from .analysis import analyze, net_quality, pressure_drop
+from .caseio import case_info, open_ports
+from .fields import fields
+from .storage import fresh,signature
+
+
+def _atom(x):
+    if x is None:
+        return ""
+    if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")):
+        return "'"+x
+    return x
+
+
+def _csv(root,name,rows):
+    headers=list(dict.fromkeys(k for row in rows for k in row))
+    with (root/name).open("x",encoding="utf-8-sig",newline="") as out:
+        writer=csv.writer(out)
+        writer.writerow([_atom(k) for k in headers])
+        for row in rows:
+            writer.writerow([_atom(row.get(k)) for k in headers])
+
+
+def _tables(checked,analysis,root):
+    info=checked["bundle"]["source"]["case"]
+    rows=[r for part in checked["parts"] for r in part["rows"]]
+    _csv(root,"residuals.csv",[{k:r[k] for k in ("iteration","step","time_s")}|r["residuals"] for r in rows])
+    samples=[]
+    fluxes=[]
+    for part in checked["parts"]:
+        for r in part["records"]:
+            row={k:r[k] for k in ("iteration","step","time_s","dt","inner_iterations","native_converged",
+                                  "residual_max_ratio","courant_max")}
+            row["net_mass_kg_s"]=r["mass_kg_s"]["Net"]
+            row["steady_mass_fraction_error"]=r["net_fraction"] if analysis["mode"]=="steady" else None
+            row["net_heat_w"]=r.get("heat_w",{}).get("Net")
+            row["inlet_outlet_dp_pa"]=pressure_drop(r,info)
+            row["outlet_net_vapor_mass_fraction"]=net_quality(r,info)
+            samples.append(row)
+            for z in info["zones"]:
+                name=z["name"]
+                if name not in r["mass_kg_s"]:
+                    continue
+                fluxes.append({"iteration":r["iteration"],"step":r["step"],"time_s":r["time_s"],
+                               "zone_id":z["id"],"zone_type":z["kind"],"zone":name,
+                               **{k:r.get(k,{}).get(name) for k in
+                                  ("mass_kg_s","heat_w","liquid_kg_s","vapor_kg_s","pressure_pa","temperature_k")}})
+    _csv(root,"monitors.csv",samples)
+    _csv(root,"zone-fluxes.csv",fluxes)
+    _csv(root,"checkpoints.csv",analysis["checkpoints"])
+    _csv(root,"field-ranges.csv",[{"field":name,**stats} for name,stats in analysis["field_ranges"].items()])
+    controls=[]
+    for a in checked["manifest"]["attempts"]:
+        keys=("name","verdict","reason","count","completed")
+        controls.append({k:a.get(k) for k in keys}|a["controls"])
+    _csv(root,"controls.csv",controls)
+
+
+def _cells(root,fluid,values):
+    with (root/"cells.csv").open("x",encoding="utf-8-sig",newline="") as out:
+        writer=csv.writer(out)
+        writer.writerow(["native_cell_id","fluid",*values.keys()])
+        for idx,is_fluid in enumerate(fluid):
+            writer.writerow([idx+1,int(is_fluid),*(float(v[idx]) if np.isfinite(v[idx]) else ""
+                                                    for v in values.values())])
+
+
+def _number(v):
+    if v is None:
+        return "—"
+    if isinstance(v,(float,int)):
+        return f"{v:.8g}"
+    return escape(str(v))
+
+
+def _table(headers,rows):
+    return ('<div class="wide"><table><thead><tr>'+"".join(f"<th>{escape(k)}</th>" for k in headers)+
+            "</tr></thead><tbody>"+"".join("<tr>"+"".join(f"<td>{_number(x)}</td>" for x in row)+
+            "</tr>" for row in rows)+"</tbody></table></div>")
+
+
+def _image(path):
+    encoded=b64encode(path.read_bytes()).decode("ascii")
+    return f'<figure><img loading="lazy" alt="{escape(path.stem)}" src="data:image/png;base64,{encoded}"></figure>'
+
+
+_CSS="""
+*{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#1d354c;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1120px;margin:auto;padding:24px}header{padding:30px;background:#102e46;color:white;border-radius:16px}
+.tag{font-size:12px;letter-spacing:2px;font-weight:600;color:#95e6d8}h1{font-size:30px;margin:.24em 0}h2{font-size:20px;margin:0 0 14px}
+h3{font-size:16px;margin:18px 0 6px}p{margin:10px 0}header p{color:#c0d8e6;margin:0}
+section,article{background:white;border:1px solid #d9e4ea;border-radius:13px;padding:22px;margin:16px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+article{margin:0;padding:16px;color:#526776}strong{display:block;color:#126e65;font-size:21px;font-weight:650;font-variant-numeric:tabular-nums}
+.wide{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid #e0e8ee;padding:9px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{background:#eef5f6;color:#30536b}
+.note{background:#fffaf1;border-color:#ead9b7}li+li{margin-top:5px}small,footer{color:#5c7487}
+figure{margin:12px 0}img{width:100%;height:auto}a{color:#126e65;text-decoration:none}nav{display:flex;gap:14px;flex-wrap:wrap;margin:15px 0 2px}
+code{overflow-wrap:anywhere;font-size:12px}footer{padding:12px 0}
+@media(max-width:600px){main{padding:10px}header,section{padding:16px}h1{font-size:23px}}
+@media print{body{background:white}main{padding:0}section,figure,tr{break-inside:avoid}nav{display:none}}
+"""
+
+
+def _html(root,checked,a,images,notes):
+    receipt=checked["receipt"]
+    info=checked["bundle"]["source"]["case"]
+    req=checked["bundle"]["request"]
+    last=a["final"]
+    transient=a["mode"]=="transient"
+    phase=info["phases"]
+    title="两相流动沸腾续算" if phase else "瞬态计算" if transient else "稳态计算"
+    status={"completed":"达到计算上限","paused":"已保存并暂停","target_reached":"数值目标触发提前停止"}[a["status"]]
+    revision=a["solver"]["version"]
+    build=a["solver"]["build"]
+    cards=[("单元数",f'{a["cell_count"]:,}'),("新增迭代",f'{a["iterations"]:,}'),
+           ("物理时间 / s",a["time_end_s"] if transient else None),
+           ("末次残差最大比值",last["residual_max_ratio"]),
+           ("独立复开","已核对" if receipt["reopened"] else "未执行")]
+    if not transient:
+        cards[2]=("质量净差 / kg·s⁻¹",last["mass_kg_s"]["Net"])
+    body=['<!doctype html><html lang="zh-CN"><meta charset="utf-8">',
+          '<meta name="viewport" content="width=device-width,initial-scale=1">',
+          '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">',
+          f'<title>{title} · Fluent Auto CFD</title><style>{_CSS}</style><main>',
+          '<header><div class="tag">FLUENT AUTO CFD · CASE REVIEW</div>',
+          f'<h1>{title}</h1><p>{status}　·　Fluent {revision} Build {build}　·　{a["dimension"]}D</p></header>',
+          '<nav><a href="#assessment">判读</a><a href="#fields">场数据</a><a href="#figures">图表</a><a href="#evidence">证据</a></nav>',
+          '<div class="cards">'+"".join(f'<article>{k}<strong>{_number(v)}</strong></article>' for k,v in cards)+'</div>',
+          '<section id="assessment"><h2>求解检查</h2>',
+          '<p>几何、边界与受保护的物理设置已按归档逐段核对。残差比值按打印值除以指定限值计算，≤ 1 表示达到该项数值目标。</p>',
+          f'<p>能量限值 {_number(req["energy_limit"])}，其余方程 {_number(req["residual_limit"])}。'
+          f'在 {a["records"]} 个{"物理步末" if transient else "采样点"}中，{a["target_misses"]} 个超过目标。</p>',
+          _table(["方程","起始","末次","最小","最大","下降数量级"],
+                 [[key,v["first"],v["last"],v["minimum"],v["maximum"],v["log10_reduction"]]
+                  for key,v in a["residuals"].items()]),
+          '<small>计算完成、数值收敛、独立复开及工程验收应分别判读。本报告不签发工程验收结论。</small></section>']
+    if a["next_checks"]:
+        body.append('<section class="note"><h2>需要复核</h2><ul>'+
+                    "".join(f"<li>{escape(x)}</li>" for x in a["next_checks"])+"</ul></section>")
+    if phase:
+        s=a["checkpoints"][-1]
+        body.extend(['<section><h2>流动沸腾与相变</h2>',
+            f'<p>模型 {escape(phase["mechanism"])}　液相 {escape(phase["liquid"])}　汽相 {escape(phase["vapor"])}</p>',
+            _table(["指标","数值"],[
+                ["固定饱和温度 / K",phase["saturation_temperature_k"]],
+                ["物理时段起点 / s",a["time_start_s"]],
+                ["实际推进物理步数",a["physical_steps"]],
+                ["打印的全局 Courant 数峰值",a["global_courant_max"]],
+                ["汽相平均体积分数"+("（体积加权）" if s["weight"]=="volume" else "（平面面积加权）"),s["vapor_fraction_weighted"]],
+                ["各相体积分数和偏离 1 的最大值",s["alpha_sum_error_max"]],
+                ["出口净流量质量含汽率",a["outlet_net_vapor_mass_fraction"]],
+                ["液相质量 / kg",s.get("liquid_mass_kg")],["汽相质量 / kg",s.get("vapor_mass_kg")],
+                ["末段步末积分净流入 / kg",s.get("end_step_net_inflow_kg")],
+                ["末段总质量变化 / kg",s.get("domain_storage_change_kg")],
+                ["末段储量变化减净流入 / kg",s.get("storage_minus_inflow_kg")],
+                ["末段归一化差异",s.get("normalized_difference")]]),
+            '<small>二维仅报告面积加权量。空项表示条件不足。质量收支使用步末流量近似，未包含未声明的外部源项。</small></section>'])
+    ports=open_ports(info)
+    if ports:
+        body.append('<section><h2>末态端口</h2>'+_table(
+            ["区域","质量流量 kg/s","总热流 W","静压 Pa","静温 K","液相 kg/s","汽相 kg/s"],
+            [[z,*[last.get(k,{}).get(z) for k in ("mass_kg_s","heat_w","pressure_pa","temperature_k",
+                                                "liquid_kg_s","vapor_kg_s")]] for z in ports])+
+            '<small>按 Fluent 原生符号显示。静压取面积加权平均，静温取质量加权平均。内部面不计入外部质量净差。</small></section>')
+    body.append('<section id="fields"><h2>末态单元范围</h2>'+
+                _table(["字段","有效单元","最小","最大"],
+                       [[name,v["cells"],v["min"],v["max"]] for name,v in a["field_ranges"].items()])+'</section>')
+    if images or notes:
+        body.append('<section id="figures"><h2>曲线与截面</h2>')
+        body.extend('<p>'+escape(n)+'</p>' for n in notes)
+        body.append('<p>三维截面按单元截交面着色。流线使用截面内投影速度与掩膜采样网格，只反映面内流动趋势。</p>')
+        body.extend(_image(root/name) for name in images)
+        body.append("</section>")
+    body.append('<section id="evidence"><h2>归档核对</h2>')
+    for label,k in (("文件清单","manifest_sha256"),("网格","geometry_sha256"),
+                    ("边界与区域","boundary_sha256"),("物理模型","physics_sha256")):
+        body.append(f'<p>{label}<br><code>{a[k]}</code></p>')
+    if info["format"]=="legacy":
+        body.append("<p>旧版 Case 的网格指纹来自 Fluent 首次只读载入后写出的 CFF 基线，源文件由 SHA-256 绑定。</p>")
+    if checked["manifest"]["readback"]:
+        errors=checked["manifest"]["readback"]["maximum_absolute_error"]
+        body.append("<h3>独立复开逐单元最大绝对差</h3>"+_table(["字段","最大绝对差"],list(errors.items())))
+    body.append("<p>内容自洽性核对不能证明文件来源。归档随附原始执行证据，分发前请审查专有数据。</p></section>")
+    body.append("<footer>Fluent Auto CFD · 现有 Case 路径 · 离线报告</footer></main></html>")
+    return "\n".join(body)
+
+
+def export(checked,output:Path,*,plots=False,axis="auto",fraction=.503,cell_csv=False):
+    if axis not in ("auto","x","y","z") or not math.isfinite(fraction) or not 0<fraction<1:
+        raise ValueError("Choose a Cartesian slice and a fraction strictly between 0 and 1")
+    archive=checked["root"]
+    if output.resolve().is_relative_to(archive):
+        raise ValueError("Choose a new report outside the original calculation")
+    root=fresh(output)
+    a=analyze(checked)
+    _tables(checked,a,root)
+    images=[];notes=[]
+    if plots or cell_csv:
+        folder=archive/checked["manifest"]["checkpoint"]
+        case=folder/"final.cas.h5"
+        data=folder/"final.dat.h5"
+        info=case_info(case)
+        fluid,v=fields(case,data,info)
+        if cell_csv:
+            _cells(root,fluid,v)
+        if plots:
+            from . import graphics
+            images=graphics.series(checked,root)
+            try:
+                spatial,issues=graphics.spatial(root,case,info,v,axis,fraction)
+                images+=spatial
+                notes+=issues
+            except ValueError as exc:
+                notes.append(f"未生成截面图，请核查切面位置和网格类型。{exc}")
+    a["plot_warnings"]=notes
+    a["images"]=images
+    document(root/"analysis.json",a)
+    with (root/"index.html").open("x",encoding="utf-8",newline="\n") as f:
+        f.write(_html(root,checked,a,images,notes))
+    inventory={p.name:signature(p) for p in sorted(root.iterdir()) if p.is_file()}
+    document(root/"report-manifest.json",{"schema":"case-report/v1","files":inventory,
+             "case_manifest_sha256":checked["receipt"]["manifest_sha256"],
+             "plots":plots,"axis":axis,"fraction":fraction,"cell_csv":cell_csv})
+    return {"status":"exported","report":str(root/"index.html"),"images":images,"plot_warnings":notes,
+            "report_sha256":signature(root/"report-manifest.json"),"solver_started":False}
