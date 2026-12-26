@@ -1,4 +1,5 @@
 """Portable engineering reports from verified Fluent records. No solver launch."""
+# Local change (2026-12-15): verify zone identities for equal-sized CHT regions before plotting.
 from __future__ import annotations
 
 import csv
@@ -88,11 +89,40 @@ def _engineering_rows(k):
     return [[label,unit,*(k[s][key] for s in SIDES)] for label,key,unit in fields]
 
 
+def _report_field_options(run):
+    """Bind equally sized unnamed VTK blocks to the audited native CFF cell order."""
+    from .field_reader import _expected_domains, cell_field_fingerprint
+    domains = _expected_domains(run.mesh, run.zones)
+    if len({row["count"] for row in domains.values()}) == len(domains):
+        return {}
+
+    import numpy as np
+    from .cell_audit import _audited_cells
+    cells = _audited_cells(run.folder)
+    audit, arrays, _ = cells
+    if (audit["source_status"] != "passed" or audit["case_sha256"] != run.case.sha256
+            or audit["mesh_sha256"] != run.case.mesh.sha256 or audit["native_files"] != run.g3["files"]
+            or audit["solver_sha256"] != run.manifest["solver_sha256"]
+            or audit["iteration"] != run.g3["iteration"]):
+        raise ValueError("CFF cell audit does not match the verified report input")
+    fingerprints = {}
+    for role, target in domains.items():
+        item = audit["domains"][role]
+        first, last = item["cell_ids"]
+        if item["zone"] != target["name"] or last - first + 1 != target["count"]:
+            raise ValueError("CFF cell range disagrees with the native zone census")
+        ids = slice(first - 1, last)
+        fingerprints[role] = cell_field_fingerprint(np, arrays["temperature_k"][ids], arrays["density"][ids])
+    if len(set(fingerprints.values())) != len(domains):
+        raise ValueError("Ambiguous native CFF temperature and density fingerprints")
+    return {"cell_fingerprints": fingerprints, "audited_cells": cells}
+
+
 def _field_analysis(run, dest, make_plots):
     from .field_reader import read_fields, field_summary
     from .sampling import along_path
     fields = read_fields(run.folder / "results", files=run.g3["files"], mesh=run.mesh, zones=run.zones,
-                         reference=run.g3["metrics"])
+                         reference=run.g3["metrics"], **_report_field_options(run))
     data = {"summary":field_summary(fields), "profiles":{}}
     geom = run.setup["geometry"]
     for name, row in data["summary"].items():

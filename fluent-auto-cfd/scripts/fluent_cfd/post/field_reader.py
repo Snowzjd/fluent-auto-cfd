@@ -1,4 +1,5 @@
 """Read hash-bound V221 Fluent volume fields with an optional VTK backend."""
+# Local change (2026-12-15): reconcile VTK hex coordinates and split flow fields with audited V221 arrays.
 
 from __future__ import annotations
 
@@ -128,13 +129,21 @@ def _fingerprinted_block_name(np, to_numpy, vtk_grid, observed, domains, fingerp
     return name
 
 
-def _read_native(case_path: Path, output_dir: Path, domains: dict, cell_fingerprints=None):
+def _read_native(case_path: Path, output_dir: Path, domains: dict, cell_fingerprints=None,
+                 scalar_geometry=False):
     np, pv, to_numpy, composite_type, grid_type, reader_type = _dependencies()
     reader = reader_type()
     errors = []
     reader.AddObserver("ErrorEvent", lambda *_: errors.append(True))
     reader.GetExecutive().AddObserver("ErrorEvent", lambda *_: errors.append(True))
     reader.SetFileName(str(case_path))
+    if scalar_geometry:
+        # Do not let VTK decode segmented flow arrays even temporarily.
+        reader.UpdateInformation()
+        reader.DisableAllCellArrays()
+        reader.DisableAllFaceArrays()
+        for name in ("SV_T", "SV_DENSITY"):
+            reader.SetCellArrayStatus(name, 1)
     reader.Update()
     output = reader.GetOutput()
     if errors or reader.GetErrorCode() or output is None:
@@ -156,7 +165,7 @@ def _read_native(case_path: Path, output_dir: Path, domains: dict, cell_fingerpr
         source_names = ["SV_T"]
         if cell_fingerprints is not None:
             source_names.append("SV_DENSITY")
-        if role != "solid":
+        if role != "solid" and not scalar_geometry:
             source_names.extend(("SV_P", "SV_U", "SV_V", "SV_W"))
         data = {}
         for name in source_names:
@@ -179,13 +188,13 @@ def _read_native(case_path: Path, output_dir: Path, domains: dict, cell_fingerpr
         mesh.cell_data["temperature_k"] = data["SV_T"]
         if cell_fingerprints is not None:
             mesh.cell_data["density_kg_m3"] = data["SV_DENSITY"]
-        if role != "solid":
+        if role != "solid" and not scalar_geometry:
             mesh.cell_data["pressure_pa"] = data["SV_P"]
             mesh.cell_data["velocity_m_s"] = np.column_stack([data[name] for name in ("SV_U", "SV_V", "SV_W")])
         mesh.save(output_dir / f"{role}.vtu")
 
 
-def _run_reader(case_path, output_dir, domains, cell_fingerprints=None):
+def _run_reader(case_path, output_dir, domains, cell_fingerprints=None, *, scalar_geometry=False):
     package_root = Path(__file__).resolve().parents[2]
     script = (
         "import json,sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
@@ -195,7 +204,8 @@ def _run_reader(case_path, output_dir, domains, cell_fingerprints=None):
     try:
         process = subprocess.run(
             [sys.executable, "-B", "-c", script, str(package_root), str(case_path), str(output_dir)],
-            input=json.dumps({"domains": domains, "cell_fingerprints": cell_fingerprints}),
+            input=json.dumps({"domains": domains, "cell_fingerprints": cell_fingerprints,
+                              "scalar_geometry": scalar_geometry}),
             encoding="utf-8",
             errors="replace",
             capture_output=True,
@@ -268,9 +278,59 @@ def _validate_reader_topology(folder, files):
                          "Use cell-audit or report --cells for supported polyhedra.")
 
 
+def _restore_coordinates(fields, native_points):
+    """Match VTK points to unique native triples before measuring the fine mesh."""
+    import numpy as np
+    source = np.unique(native_points, axis=0)  # shadows can duplicate exact points
+    packed = np.dtype([("x","<f4"), ("y","<f4"), ("z","<f4")])
+    def keys(points):
+        return np.ascontiguousarray(points, dtype="<f4").view(packed).ravel()
+    table, order = np.unique(keys(source), return_index=True)
+    if len(table) != len(source):
+        raise ValueError("Ambiguous native coordinates at VTK float32 precision")
+    for role, grid in fields.items():
+        requested = keys(grid.points)
+        loc = np.searchsorted(table, requested)
+        if (np.any(loc == len(table)) or not np.array_equal(table[loc], requested)):
+            raise ValueError(f"Unknown VTK point for {role}")
+        restored = source[order[loc]]
+        if not np.array_equal(grid.points, restored.astype(grid.points.dtype)):
+            raise ValueError(f"Inconsistent VTK point precision for {role}")
+        grid.points = restored
+        sized = grid.compute_cell_sizes(length=False, area=False, volume=True)
+        grid.cell_data["volume_m3"] = sized.cell_data["Volume"].copy()
+
+
+def _bind_audited_flow(fields, cells):
+    """VTK 9.7.2 can lose disjoint SV_P/U/V/W ranges separated by a solid.
+
+    Read those four fields from the checked CFF arrays. Before attaching them,
+    compare the ordered VTK temperature, density, centers and cell volumes with
+    the audited native zone. Never guess a block from enumeration order.
+    """
+    import numpy as np
+    audit, arrays, geo = cells
+    for role, grid in fields.items():
+        first, last = audit["domains"][role]["cell_ids"]
+        rows = slice(first - 1, last)
+        if (grid.n_cells != last - first + 1 or np.any(grid.celltypes != 12)
+                or not np.array_equal(grid.cell_data["temperature_k"], arrays["temperature_k"][rows])
+                or not np.array_equal(grid.cell_data["density_kg_m3"], arrays["density"][rows])):
+            raise ValueError(f"Native scalar order or cell type mismatch for {role}")
+        if (not np.allclose(grid.cell_centers().points, geo["centers_m"][rows], rtol=0, atol=1e-12)
+                or not np.allclose(grid.cell_data["volume_m3"], geo["volumes_m3"][rows], rtol=2e-5, atol=0)):
+            raise ValueError(f"Native geometry mismatch for {role}")
+        if role != "solid":
+            grid.cell_data["pressure_pa"] = _finite_array(
+                np, arrays["gauge_pa"][rows], (grid.n_cells,), f"{role} pressure").copy()
+            grid.cell_data["velocity_m_s"] = _finite_array(
+                np, np.column_stack([arrays[key][rows] for key in "uvw"]),
+                (grid.n_cells, 3), f"{role} velocity")
+
+
 def read_fields(
     results_dir: Path, *, files: dict, mesh: dict, zones: dict, reference: dict | None = None,
-    cell_fingerprints: dict | None = None, scratch_dir: Path | None = None,
+    cell_fingerprints: dict | None = None, scratch_dir: Path | None = None, audited_cells=None,
 ) -> dict:
     """Read accepted native CFF fields, returning compact PyVista grids by domain.
 
@@ -293,13 +353,20 @@ def read_fields(
     _validate_reader_topology(folder, files)
     with TemporaryDirectory(prefix="fluent-cff-", dir=scratch_dir) as temporary:
         output_dir = Path(temporary)
-        if cell_fingerprints is None:
+        if audited_cells is not None:
+            if cell_fingerprints is None or audited_cells[0]["native_files"] != files:
+                raise ValueError("Missing fingerprint or inconsistent native files in CFF audit")
+            _run_reader(folder / _CASE, output_dir, domains, cell_fingerprints, scalar_geometry=True)
+        elif cell_fingerprints is None:
             _run_reader(folder / _CASE, output_dir, domains)
         else:
             _run_reader(folder / _CASE, output_dir, domains, cell_fingerprints)
         _verified_files(folder, files)
         fields = {role: pv.read(output_dir / f"{role}.vtu") for role in _DOMAINS}
 
+    if audited_cells is not None:
+        _restore_coordinates(fields, audited_cells[1]["xyz"])
+        _bind_audited_flow(fields, audited_cells)
     summary = field_summary(fields)
     extents = mesh.get("extents_m")
     if extents is not None:
