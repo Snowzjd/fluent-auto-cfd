@@ -1,10 +1,14 @@
 """Self-contained, local engineering report from a verified existing-Case archive."""
+
 from __future__ import annotations
 
-from base64 import b64encode
 import csv
-from html import escape
 import math
+import re
+from base64 import b64encode
+from contextlib import contextmanager
+from hashlib import sha256
+from html import escape
 from pathlib import Path
 
 import numpy as np
@@ -13,90 +17,158 @@ from ..results import document
 from .analysis import analyze, net_quality, pressure_drop
 from .caseio import case_info, open_ports
 from .fields import fields
-from .storage import fresh,signature
+from .storage import bound, canonical, directory, fresh, read_json, signature
 
 
 def _atom(x):
     if x is None:
         return ""
-    if isinstance(x,str) and x.lstrip().startswith(("=","+","-","@")):
-        return "'"+x
+    if isinstance(x, str) and x.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + x
     return x
 
 
-def _csv(root,name,rows):
-    headers=list(dict.fromkeys(k for row in rows for k in row))
-    with (root/name).open("x",encoding="utf-8-sig",newline="") as out:
-        writer=csv.writer(out)
+class _CsvHash:
+    """Hash a re-rendered UTF-8 BOM CSV incrementally, including millions of cells."""
+
+    def __init__(self):
+        self.digest = sha256(b"\xef\xbb\xbf")
+
+    def write(self, text):
+        self.digest.update(text.encode("utf-8"))
+        return len(text)
+
+
+@contextmanager
+def _stream(root, name, verify):
+    if verify is None:
+        with (root / name).open("x", encoding="utf-8-sig", newline="") as out:
+            yield csv.writer(out)
+    else:
+        sink = _CsvHash()
+        yield csv.writer(sink)
+        if sink.digest.hexdigest() != verify.get(name):
+            raise ValueError(f"Recomputed table differs from report: {name}")
+
+
+def _csv(root, name, rows, verify=None):
+    headers = list(dict.fromkeys(k for row in rows for k in row))
+    with _stream(root, name, verify) as writer:
         writer.writerow([_atom(k) for k in headers])
         for row in rows:
             writer.writerow([_atom(row.get(k)) for k in headers])
 
 
-def _tables(checked,analysis,root):
-    info=checked["bundle"]["source"]["case"]
-    rows=[r for part in checked["parts"] for r in part["rows"]]
-    _csv(root,"residuals.csv",[{k:r[k] for k in ("iteration","step","time_s")}|r["residuals"] for r in rows])
-    samples=[]
-    fluxes=[]
+def _tables(checked, analysis, root, verify=None):
+    info = checked["bundle"]["source"]["case"]
+    rows = [r for part in checked["parts"] for r in part["rows"]]
+    _csv(
+        root,
+        "residuals.csv",
+        [{k: r[k] for k in ("iteration", "step", "time_s")} | r["residuals"] for r in rows],
+        verify,
+    )
+    samples = []
+    fluxes = []
     for part in checked["parts"]:
         for r in part["records"]:
-            row={k:r[k] for k in ("iteration","step","time_s","dt","inner_iterations","native_converged",
-                                  "residual_max_ratio","courant_max")}
-            row["net_mass_kg_s"]=r["mass_kg_s"]["Net"]
-            row["steady_mass_fraction_error"]=r["net_fraction"] if analysis["mode"]=="steady" else None
-            row["net_heat_w"]=r.get("heat_w",{}).get("Net")
-            row["inlet_outlet_dp_pa"]=pressure_drop(r,info)
-            row["outlet_net_vapor_mass_fraction"]=net_quality(r,info)
+            row = {
+                k: r[k]
+                for k in (
+                    "iteration",
+                    "step",
+                    "time_s",
+                    "dt",
+                    "inner_iterations",
+                    "native_converged",
+                    "residual_max_ratio",
+                    "courant_max",
+                )
+            }
+            row["net_mass_kg_s"] = r["mass_kg_s"]["Net"]
+            row["steady_mass_fraction_error"] = r["net_fraction"] if analysis["mode"] == "steady" else None
+            row["net_heat_w"] = r.get("heat_w", {}).get("Net")
+            row["inlet_outlet_dp_pa"] = pressure_drop(r, info)
+            row["outlet_net_vapor_mass_fraction"] = net_quality(r, info)
             samples.append(row)
             for z in info["zones"]:
-                name=z["name"]
+                name = z["name"]
                 if name not in r["mass_kg_s"]:
                     continue
-                fluxes.append({"iteration":r["iteration"],"step":r["step"],"time_s":r["time_s"],
-                               "zone_id":z["id"],"zone_type":z["kind"],"zone":name,
-                               **{k:r.get(k,{}).get(name) for k in
-                                  ("mass_kg_s","heat_w","liquid_kg_s","vapor_kg_s","pressure_pa","temperature_k")}})
-    _csv(root,"monitors.csv",samples)
-    _csv(root,"zone-fluxes.csv",fluxes)
-    _csv(root,"checkpoints.csv",analysis["checkpoints"])
-    _csv(root,"field-ranges.csv",[{"field":name,**stats} for name,stats in analysis["field_ranges"].items()])
-    controls=[]
+                fluxes.append(
+                    {
+                        "iteration": r["iteration"],
+                        "step": r["step"],
+                        "time_s": r["time_s"],
+                        "zone_id": z["id"],
+                        "zone_type": z["kind"],
+                        "zone": name,
+                        **{
+                            k: r.get(k, {}).get(name)
+                            for k in (
+                                "mass_kg_s",
+                                "heat_w",
+                                "liquid_kg_s",
+                                "vapor_kg_s",
+                                "pressure_pa",
+                                "temperature_k",
+                            )
+                        },
+                    }
+                )
+    _csv(root, "monitors.csv", samples, verify)
+    _csv(root, "zone-fluxes.csv", fluxes, verify)
+    _csv(root, "checkpoints.csv", analysis["checkpoints"], verify)
+    _csv(
+        root,
+        "field-ranges.csv",
+        [{"field": name, **stats} for name, stats in analysis["field_ranges"].items()],
+        verify,
+    )
+    controls = []
     for a in checked["manifest"]["attempts"]:
-        keys=("name","verdict","reason","count","completed")
-        controls.append({k:a.get(k) for k in keys}|a["controls"])
-    _csv(root,"controls.csv",controls)
+        keys = ("name", "verdict", "reason", "count", "completed")
+        controls.append({k: a.get(k) for k in keys} | a["controls"])
+    _csv(root, "controls.csv", controls, verify)
 
 
-def _cells(root,fluid,values):
-    with (root/"cells.csv").open("x",encoding="utf-8-sig",newline="") as out:
-        writer=csv.writer(out)
-        writer.writerow(["native_cell_id","fluid",*values.keys()])
-        for idx,is_fluid in enumerate(fluid):
-            writer.writerow([idx+1,int(is_fluid),*(float(v[idx]) if np.isfinite(v[idx]) else ""
-                                                    for v in values.values())])
+def _cells(root, fluid, values, verify=None):
+    with _stream(root, "cells.csv", verify) as writer:
+        writer.writerow(["native_cell_id", "fluid", *values.keys()])
+        for idx, is_fluid in enumerate(fluid):
+            writer.writerow(
+                [
+                    idx + 1,
+                    int(is_fluid),
+                    *(float(v[idx]) if np.isfinite(v[idx]) else "" for v in values.values()),
+                ]
+            )
 
 
 def _number(v):
     if v is None:
         return "—"
-    if isinstance(v,(float,int)):
+    if isinstance(v, (float, int)):
         return f"{v:.8g}"
     return escape(str(v))
 
 
-def _table(headers,rows):
-    return ('<div class="wide"><table><thead><tr>'+"".join(f"<th>{escape(k)}</th>" for k in headers)+
-            "</tr></thead><tbody>"+"".join("<tr>"+"".join(f"<td>{_number(x)}</td>" for x in row)+
-            "</tr>" for row in rows)+"</tbody></table></div>")
+def _table(headers, rows):
+    return (
+        '<div class="wide"><table><thead><tr>'
+        + "".join(f"<th>{escape(k)}</th>" for k in headers)
+        + "</tr></thead><tbody>"
+        + "".join("<tr>" + "".join(f"<td>{_number(x)}</td>" for x in row) + "</tr>" for row in rows)
+        + "</tbody></table></div>"
+    )
 
 
 def _image(path):
-    encoded=b64encode(path.read_bytes()).decode("ascii")
+    encoded = b64encode(path.read_bytes()).decode("ascii")
     return f'<figure><img loading="lazy" alt="{escape(path.stem)}" src="data:image/png;base64,{encoded}"></figure>'
 
 
-_CSS="""
+_CSS = """
 *{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#1d354c;font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
 main{max-width:1120px;margin:auto;padding:24px}header{padding:30px;background:#102e46;color:white;border-radius:16px}
 .tag{font-size:12px;letter-spacing:2px;font-weight:600;color:#95e6d8}h1{font-size:30px;margin:.24em 0}h2{font-size:20px;margin:0 0 14px}
@@ -115,125 +187,338 @@ code{overflow-wrap:anywhere;font-size:12px}footer{padding:12px 0}
 """
 
 
-def _html(root,checked,a,images,notes):
-    receipt=checked["receipt"]
-    info=checked["bundle"]["source"]["case"]
-    req=checked["bundle"]["request"]
-    last=a["final"]
-    transient=a["mode"]=="transient"
-    phase=info["phases"]
-    title="两相流动沸腾续算" if phase else "瞬态计算" if transient else "稳态计算"
-    status={"completed":"达到计算上限","paused":"已保存并暂停","target_reached":"数值目标触发提前停止"}[a["status"]]
-    revision=a["solver"]["version"]
-    build=a["solver"]["build"]
-    cards=[("单元数",f'{a["cell_count"]:,}'),("新增迭代",f'{a["iterations"]:,}'),
-           ("物理时间 / s",a["time_end_s"] if transient else None),
-           ("末次残差最大比值",last["residual_max_ratio"]),
-           ("独立复开","已核对" if receipt["reopened"] else "未执行")]
+def _html(root, checked, a, images, notes):
+    receipt = checked["receipt"]
+    info = checked["bundle"]["source"]["case"]
+    req = checked["bundle"]["request"]
+    last = a["final"]
+    transient = a["mode"] == "transient"
+    phase = info["phases"]
+    title = "两相流动沸腾续算" if phase else "瞬态计算" if transient else "稳态计算"
+    status = {
+        "completed": "按计划完成",
+        "paused": "已保存并暂停",
+        "target_reached": "数值目标触发提前停止",
+        "review_required": "已保存检查点，存在需要复核的差异",
+    }[a["status"]]
+    revision = a["solver"]["version"]
+    build = a["solver"]["build"]
+    cards = [
+        ("单元数", f"{a['cell_count']:,}"),
+        ("新增迭代", f"{a['iterations']:,}"),
+        ("物理时间 / s", a["time_end_s"] if transient else None),
+        ("末次残差最大比值", last["residual_max_ratio"]),
+        ("独立复开", "已核对" if receipt["reopened"] else "未执行"),
+    ]
     if not transient:
-        cards[2]=("质量净差 / kg·s⁻¹",last["mass_kg_s"]["Net"])
-    body=['<!doctype html><html lang="zh-CN"><meta charset="utf-8">',
-          '<meta name="viewport" content="width=device-width,initial-scale=1">',
-          '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">',
-          f'<title>{title} · Fluent Auto CFD</title><style>{_CSS}</style><main>',
-          '<header><div class="tag">FLUENT AUTO CFD · CASE REVIEW</div>',
-          f'<h1>{title}</h1><p>{status}　·　Fluent {revision} Build {build}　·　{a["dimension"]}D</p></header>',
-          '<nav><a href="#assessment">判读</a><a href="#fields">场数据</a><a href="#figures">图表</a><a href="#evidence">证据</a></nav>',
-          '<div class="cards">'+"".join(f'<article>{k}<strong>{_number(v)}</strong></article>' for k,v in cards)+'</div>',
-          '<section id="assessment"><h2>求解检查</h2>',
-          '<p>几何、边界与受保护的物理设置已按归档逐段核对。残差比值按打印值除以指定限值计算，≤ 1 表示达到该项数值目标。</p>',
-          f'<p>能量限值 {_number(req["energy_limit"])}，其余方程 {_number(req["residual_limit"])}。'
-          f'在 {a["records"]} 个{"物理步末" if transient else "采样点"}中，{a["target_misses"]} 个超过目标。</p>',
-          _table(["方程","起始","末次","最小","最大","下降数量级"],
-                 [[key,v["first"],v["last"],v["minimum"],v["maximum"],v["log10_reduction"]]
-                  for key,v in a["residuals"].items()]),
-          '<small>计算完成、数值收敛、独立复开及工程验收应分别判读。本报告不签发工程验收结论。</small></section>']
+        cards[2] = ("质量净差 / kg·s⁻¹", last["mass_kg_s"]["Net"])
+    body = [
+        '<!doctype html><html lang="zh-CN"><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1">',
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">",
+        f"<title>{title} · Fluent Auto CFD</title><style>{_CSS}</style><main>",
+        '<header><div class="tag">FLUENT AUTO CFD · CASE REVIEW</div>',
+        f"<h1>{title}</h1><p>{status}　·　Fluent {revision} Build {build}　·　{a['dimension']}D</p></header>",
+        '<nav><a href="#assessment">判读</a><a href="#fields">场数据</a><a href="#figures">图表</a><a href="#evidence">证据</a></nav>',
+        '<div class="cards">'
+        + "".join(f"<article>{k}<strong>{_number(v)}</strong></article>" for k, v in cards)
+        + "</div>",
+        '<section id="assessment"><h2>求解检查</h2>',
+        "<p>几何、边界与受保护的物理设置已按归档逐段核对。残差比值按打印值除以指定限值计算，≤ 1 表示达到该项数值目标。</p>",
+        (
+            f"<p>能量限值 {_number(req['energy_limit'])}，其余方程 {_number(req['residual_limit'])}。"
+            f"在 {a['records']} 个{'物理步末' if transient else '采样点'}中，{a['target_misses']} 个超过目标。</p>"
+        ),
+        _table(
+            ["方程", "起始", "末次", "最小", "最大", "下降数量级"],
+            [
+                [key, v["first"], v["last"], v["minimum"], v["maximum"], v["log10_reduction"]]
+                for key, v in a["residuals"].items()
+            ],
+        ),
+        "<small>计算完成、数值收敛、独立复开及工程验收应分别判读。本报告不签发工程验收结论。</small></section>",
+    ]
     if a["next_checks"]:
-        body.append('<section class="note"><h2>需要复核</h2><ul>'+
-                    "".join(f"<li>{escape(x)}</li>" for x in a["next_checks"])+"</ul></section>")
+        body.append(
+            '<section class="note"><h2>需要复核</h2><ul>'
+            + "".join(f"<li>{escape(x)}</li>" for x in a["next_checks"])
+            + "</ul></section>"
+        )
+    if transient:
+        t = a["schedule"]
+        body.extend(
+            [
+                "<section><h2>物理时间与求解调整</h2>",
+                _table(
+                    ["指标", "数值"],
+                    [
+                        ["起始物理时间 / s", a["time_start_s"]],
+                        ["目标结束时间 / s", t["target_time_s"]],
+                        ["实际推进时长 / s", t["advanced_time_s"]],
+                        ["实际推进物理步数", a["physical_steps"]],
+                        ["物理步数上限", t["physical_step_cap"]],
+                        ["名义步长 / s", t["nominal_dt_s"]],
+                        ["最小步长 / s", t["min_dt_s"]],
+                        ["最大步长 / s", t["max_dt_s"]],
+                        ["末步步长 / s", t["last_dt_s"]],
+                        ["步长变化次数", t["dt_changes"]],
+                        ["平均内迭代次数", t["inner_iterations_mean"]],
+                        ["最大内迭代次数", t["inner_iterations_max"]],
+                        ["全局 Courant 数打印峰值", a["global_courant_max"]],
+                        ["失败后回滚次数", t["rollback_attempts"]],
+                        ["候选段重算次数", t["rejected_candidates"]],
+                    ],
+                ),
+                "<small>仅统计写入轨迹的物理步和内迭代。controls.csv 另列每段的重算原因和求解设置。</small></section>",
+            ]
+        )
     if phase:
-        s=a["checkpoints"][-1]
-        body.extend(['<section><h2>流动沸腾与相变</h2>',
-            f'<p>模型 {escape(phase["mechanism"])}　液相 {escape(phase["liquid"])}　汽相 {escape(phase["vapor"])}</p>',
-            _table(["指标","数值"],[
-                ["固定饱和温度 / K",phase["saturation_temperature_k"]],
-                ["物理时段起点 / s",a["time_start_s"]],
-                ["实际推进物理步数",a["physical_steps"]],
-                ["打印的全局 Courant 数峰值",a["global_courant_max"]],
-                ["汽相平均体积分数"+("（体积加权）" if s["weight"]=="volume" else "（平面面积加权）"),s["vapor_fraction_weighted"]],
-                ["各相体积分数和偏离 1 的最大值",s["alpha_sum_error_max"]],
-                ["出口净流量质量含汽率",a["outlet_net_vapor_mass_fraction"]],
-                ["液相质量 / kg",s.get("liquid_mass_kg")],["汽相质量 / kg",s.get("vapor_mass_kg")],
-                ["末段步末积分净流入 / kg",s.get("end_step_net_inflow_kg")],
-                ["末段总质量变化 / kg",s.get("domain_storage_change_kg")],
-                ["末段储量变化减净流入 / kg",s.get("storage_minus_inflow_kg")],
-                ["末段归一化差异",s.get("normalized_difference")]]),
-            '<small>二维仅报告面积加权量。空项表示条件不足。质量收支使用步末流量近似，未包含未声明的外部源项。</small></section>'])
-    ports=open_ports(info)
+        s = a["checkpoints"][-1]
+        body.extend(
+            [
+                "<section><h2>流动沸腾与相变</h2>",
+                f"<p>模型 {escape(phase['mechanism'])}　液相 {escape(phase['liquid'])}　汽相 {escape(phase['vapor'])}</p>",
+                _table(
+                    ["指标", "数值"],
+                    [
+                        ["固定饱和温度 / K", phase["saturation_temperature_k"]],
+                        [
+                            "汽相平均体积分数"
+                            + ("（体积加权）" if s["weight"] == "volume" else "（平面面积加权）"),
+                            s["vapor_fraction_weighted"],
+                        ],
+                        ["各相体积分数和偏离 1 的最大值", s["alpha_sum_error_max"]],
+                        ["出口净流量质量含汽率", a["outlet_net_vapor_mass_fraction"]],
+                        ["液相质量 / kg", s.get("liquid_mass_kg")],
+                        ["汽相质量 / kg", s.get("vapor_mass_kg")],
+                        ["末段步末积分净流入 / kg", s.get("end_step_net_inflow_kg")],
+                        ["末段总质量变化 / kg", s.get("domain_storage_change_kg")],
+                        ["末段储量变化减净流入 / kg", s.get("storage_minus_inflow_kg")],
+                        ["末段归一化差异", s.get("normalized_difference")],
+                        ["储量复核阈值", req["storage_limit"]],
+                        ["末步最大汽相体积分数变化", s.get("alpha_jump_max")],
+                        ["混合物与分相质量积分之差 / kg", s.get("phase_mass_discrepancy_kg")],
+                    ],
+                ),
+                "<small>二维仅报告面积加权量。空项表示条件不足。质量收支使用步末流量近似，未包含未声明的外部源项。</small></section>",
+            ]
+        )
+    ports = open_ports(info)
     if ports:
-        body.append('<section><h2>末态端口</h2>'+_table(
-            ["区域","质量流量 kg/s","总热流 W","静压 Pa","静温 K","液相 kg/s","汽相 kg/s"],
-            [[z,*[last.get(k,{}).get(z) for k in ("mass_kg_s","heat_w","pressure_pa","temperature_k",
-                                                "liquid_kg_s","vapor_kg_s")]] for z in ports])+
-            '<small>按 Fluent 原生符号显示。静压取面积加权平均，静温取质量加权平均。内部面不计入外部质量净差。</small></section>')
-    body.append('<section id="fields"><h2>末态单元范围</h2>'+
-                _table(["字段","有效单元","最小","最大"],
-                       [[name,v["cells"],v["min"],v["max"]] for name,v in a["field_ranges"].items()])+'</section>')
+        body.append(
+            "<section><h2>末态端口</h2>"
+            + _table(
+                ["区域", "质量流量 kg/s", "总热流 W", "静压 Pa", "静温 K", "液相 kg/s", "汽相 kg/s"],
+                [
+                    [
+                        z,
+                        *[
+                            last.get(k, {}).get(z)
+                            for k in (
+                                "mass_kg_s",
+                                "heat_w",
+                                "pressure_pa",
+                                "temperature_k",
+                                "liquid_kg_s",
+                                "vapor_kg_s",
+                            )
+                        ],
+                    ]
+                    for z in ports
+                ],
+            )
+            + "<small>按 Fluent 原生符号显示。静压取面积加权平均，静温取质量加权平均。内部面不计入外部质量净差。</small></section>"
+        )
+    body.append(
+        '<section id="fields"><h2>末态单元范围</h2>'
+        + _table(
+            ["字段", "有效单元", "最小", "最大"],
+            [[name, v["cells"], v["min"], v["max"]] for name, v in a["field_ranges"].items()],
+        )
+        + "</section>"
+    )
     if images or notes:
         body.append('<section id="figures"><h2>曲线与截面</h2>')
-        body.extend('<p>'+escape(n)+'</p>' for n in notes)
-        body.append('<p>三维截面按单元截交面着色。流线使用截面内投影速度与掩膜采样网格，只反映面内流动趋势。</p>')
-        body.extend(_image(root/name) for name in images)
+        body.extend("<p>" + escape(n) + "</p>" for n in notes)
+        body.append(
+            "<p>三维截面按单元截交面着色。流线使用截面内投影速度与掩膜采样网格，只反映面内流动趋势。</p>"
+        )
+        body.extend(_image(root / name) for name in images)
         body.append("</section>")
     body.append('<section id="evidence"><h2>归档核对</h2>')
-    for label,k in (("文件清单","manifest_sha256"),("网格","geometry_sha256"),
-                    ("边界与区域","boundary_sha256"),("物理模型","physics_sha256")):
-        body.append(f'<p>{label}<br><code>{a[k]}</code></p>')
-    if info["format"]=="legacy":
-        body.append("<p>旧版 Case 的网格指纹来自 Fluent 首次只读载入后写出的 CFF 基线，源文件由 SHA-256 绑定。</p>")
+    for label, k in (
+        ("文件清单", "manifest_sha256"),
+        ("网格", "geometry_sha256"),
+        ("边界与区域", "boundary_sha256"),
+        ("物理模型", "physics_sha256"),
+    ):
+        body.append(f"<p>{label}<br><code>{a[k]}</code></p>")
+    if info["format"] == "legacy":
+        body.append(
+            "<p>旧版 Case 的网格指纹来自 Fluent 首次只读载入后写出的 CFF 基线，源文件由 SHA-256 绑定。</p>"
+        )
+    if a["import_field_error"]:
+        body.append(
+            "<h3>原始 Data 与首次载入后逐单元最大绝对差</h3>"
+            + _table(["字段", "最大绝对差"], list(a["import_field_error"].items()))
+        )
+        if "mass_transfer_raw" in a["import_field_error"]:
+            body.append("<p>相变源项由求解器重建，原始值与重建值可能不同。续算主变量另行逐单元核对。</p>")
     if checked["manifest"]["readback"]:
-        errors=checked["manifest"]["readback"]["maximum_absolute_error"]
-        body.append("<h3>独立复开逐单元最大绝对差</h3>"+_table(["字段","最大绝对差"],list(errors.items())))
-    body.append("<p>内容自洽性核对不能证明文件来源。归档随附原始执行证据，分发前请审查专有数据。</p></section>")
+        errors = checked["manifest"]["readback"]["maximum_absolute_error"]
+        body.append(
+            "<h3>独立复开逐单元最大绝对差</h3>" + _table(["字段", "最大绝对差"], list(errors.items()))
+        )
+    body.append(
+        "<p>内容自洽性核对不能证明文件来源。归档随附原始执行证据，分发前请审查专有数据。</p></section>"
+    )
     body.append("<footer>Fluent Auto CFD · 现有 Case 路径 · 离线报告</footer></main></html>")
     return "\n".join(body)
 
 
-def export(checked,output:Path,*,plots=False,axis="auto",fraction=.503,cell_csv=False):
-    if axis not in ("auto","x","y","z") or not math.isfinite(fraction) or not 0<fraction<1:
+def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, cell_csv=False):
+    if axis not in ("auto", "x", "y", "z") or not math.isfinite(fraction) or not 0 < fraction < 1:
         raise ValueError("Choose a Cartesian slice and a fraction strictly between 0 and 1")
-    archive=checked["root"]
+    archive = checked["root"]
     if output.resolve().is_relative_to(archive):
         raise ValueError("Choose a new report outside the original calculation")
-    root=fresh(output)
-    a=analyze(checked)
-    _tables(checked,a,root)
-    images=[];notes=[]
+    root = fresh(output)
+    a = analyze(checked)
+    _tables(checked, a, root)
+    images = []
+    notes = []
     if plots or cell_csv:
-        folder=archive/checked["manifest"]["checkpoint"]
-        case=folder/"final.cas.h5"
-        data=folder/"final.dat.h5"
-        info=case_info(case)
-        fluid,v=fields(case,data,info)
+        folder = archive / checked["manifest"]["checkpoint"]
+        case = folder / "final.cas.h5"
+        data = folder / "final.dat.h5"
+        info = case_info(case)
+        fluid, v = fields(case, data, info)
         if cell_csv:
-            _cells(root,fluid,v)
+            _cells(root, fluid, v)
         if plots:
             from . import graphics
-            images=graphics.series(checked,root)
+
+            images = graphics.series(checked, root)
             try:
-                spatial,issues=graphics.spatial(root,case,info,v,axis,fraction)
-                images+=spatial
-                notes+=issues
+                spatial, issues = graphics.spatial(root, case, info, v, axis, fraction)
+                images += spatial
+                notes += issues
             except ValueError as exc:
                 notes.append(f"未生成截面图，请核查切面位置和网格类型。{exc}")
-    a["plot_warnings"]=notes
-    a["images"]=images
-    document(root/"analysis.json",a)
-    with (root/"index.html").open("x",encoding="utf-8",newline="\n") as f:
-        f.write(_html(root,checked,a,images,notes))
-    inventory={p.name:signature(p) for p in sorted(root.iterdir()) if p.is_file()}
-    document(root/"report-manifest.json",{"schema":"case-report/v1","files":inventory,
-             "case_manifest_sha256":checked["receipt"]["manifest_sha256"],
-             "plots":plots,"axis":axis,"fraction":fraction,"cell_csv":cell_csv})
-    return {"status":"exported","report":str(root/"index.html"),"images":images,"plot_warnings":notes,
-            "report_sha256":signature(root/"report-manifest.json"),"solver_started":False}
+    a["plot_warnings"] = notes
+    a["images"] = images
+    document(root / "analysis.json", a)
+    with (root / "index.html").open("x", encoding="utf-8", newline="\n") as f:
+        f.write(_html(root, checked, a, images, notes))
+    inventory = {p.name: signature(p) for p in sorted(root.iterdir()) if p.is_file()}
+    document(
+        root / "report-manifest.json",
+        {
+            "schema": "case-report/v1",
+            "files": inventory,
+            "case_manifest_sha256": checked["receipt"]["manifest_sha256"],
+            "plots": plots,
+            "axis": axis,
+            "fraction": fraction,
+            "cell_csv": cell_csv,
+        },
+    )
+    return {
+        "status": "exported",
+        "case_status": a["status"],
+        "report": str(root / "index.html"),
+        "images": images,
+        "plot_warnings": notes,
+        "report_sha256": signature(root / "report-manifest.json"),
+        "solver_started": False,
+    }
+
+
+def verify_report(path: Path, *, expected=None, archive=None, case_expected=None):
+    """Read-only verification. A digest validates bytes, not a chart's numerical interpretation."""
+    root = directory(Path(path).resolve())
+    manifest = bound(root, "report-manifest.json")
+    digest = signature(manifest, expected)
+    obj = read_json(manifest, limit=1024**2)
+    files = obj["files"]
+    if (
+        obj.get("schema") != "case-report/v1"
+        or not isinstance(files, dict)
+        or len(files) > 100
+        or type(obj["plots"]) is not bool
+        or type(obj["cell_csv"]) is not bool
+        or obj["axis"] not in ("auto", "x", "y", "z")
+        or not 0 < obj["fraction"] < 1
+        or not re.fullmatch("[a-f0-9]{64}", obj["case_manifest_sha256"])
+    ):
+        raise ValueError("Invalid report manifest")
+    source_hash = obj["case_manifest_sha256"]
+    if case_expected and case_expected.lower() != source_hash:
+        raise ValueError("Report refers to another Case manifest")
+    if {p.name for p in root.iterdir()} != {*files, "report-manifest.json"}:
+        raise ValueError("Missing or unexpected report files")
+    for name, checksum in files.items():
+        if not isinstance(checksum, str) or not re.fullmatch("[a-f0-9]{64}", checksum):
+            raise ValueError("Missing or malformed report checksum")
+        signature(bound(root, name), checksum)
+    data = read_json(bound(root, "analysis.json"))
+    images = data["images"]
+    notes = data["plot_warnings"]
+    if (
+        data.get("schema") != "case-diagnostics/v1"
+        or data.get("manifest_sha256") != source_hash
+        or not isinstance(images, list)
+        or len(images) != len(set(images))
+        or not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,96}\.png", n) for n in images)
+        or bool(images) != obj["plots"]
+        or not isinstance(notes, list)
+        or not all(isinstance(s, str) for s in notes)
+    ):
+        raise ValueError("Invalid report metadata or Case reference")
+    required = {
+        "analysis.json",
+        "index.html",
+        "monitors.csv",
+        "controls.csv",
+        "zone-fluxes.csv",
+        "field-ranges.csv",
+        "residuals.csv",
+        "checkpoints.csv",
+        *images,
+    }
+    if obj["cell_csv"]:
+        required.add("cells.csv")
+    if set(files) != required:
+        raise ValueError("Incomplete report table or image inventory")
+    for name in images:
+        with bound(root, name).open("rb") as stream:
+            if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                raise ValueError("Expected a PNG image")
+    if archive is not None:
+        from .replay import replay
+
+        checked = replay(archive, expected=source_hash)
+        actual = {**analyze(checked), "images": images, "plot_warnings": notes}
+        if canonical(data) != canonical(actual):
+            raise ValueError("Recomputed metrics differ from the Case report")
+        _tables(checked, actual, root, verify=files)
+        if obj["cell_csv"]:
+            folder = checked["root"] / checked["manifest"]["checkpoint"]
+            case = folder / "final.cas.h5"
+            fluid, values = fields(case, folder / "final.dat.h5", case_info(case))
+            _cells(root, fluid, values, verify=files)
+        html = _html(root, checked, actual, images, notes)
+        if sha256(html.encode("utf-8")).hexdigest() != files["index.html"]:
+            raise ValueError("Generated report HTML differs from archive")
+    signature(manifest, digest)
+    return {
+        "status": "verified",
+        "report_sha256": digest,
+        "case_manifest_sha256": source_hash,
+        "case_status": data["status"],
+        "archive_replayed": archive is not None,
+        "tables_recomputed": archive is not None,
+        "image_check": "hashes_only",
+        "report_integrity": "pinned" if expected else "self_consistency",
+        "solver_started": False,
+    }

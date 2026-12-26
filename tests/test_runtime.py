@@ -121,6 +121,19 @@ def test_journal_command_logging_resources_and_private_environment(tmp_path, mon
 def test_timeout_terminates_only_owned_tree(tmp_path, monkeypatch, timeouts, transcript, message):
     monkeypatch.setattr(runtime, "_reject_external_sessions", lambda: None)
     directory, journal = _fake_run(tmp_path, _child_code(transcript=transcript))
+    # This test specifically needs a *tree*. A busy host may take longer
+    # than the one-second test deadline to bootstrap the fixture interpreter.
+    # Arm that short deadline after the tree exists. The separate supervisor
+    # test below checks a timeout reached before any child has started.
+    supervise = runtime._supervise
+
+    def after_child_started(job, console, trn, resources, started, *args, **kwargs):
+        _wait_for_file(directory / "child.pid")
+        if transcript:
+            _wait_for_file(trn)
+        return supervise(job, console, trn, resources, time.monotonic(), *args, **kwargs)
+
+    monkeypatch.setattr(runtime, "_supervise", after_child_started)
     # On Windows the venv launcher and CreateProcess can contend while starting two
     # interpreters concurrently. Start the unrelated process before the timed job.
     external_ready = tmp_path / "external.ready"
@@ -140,6 +153,17 @@ def test_timeout_terminates_only_owned_tree(tmp_path, monkeypatch, timeouts, tra
             assert external.poll() is None
         finally:
             external.terminate()
+
+
+@pytest.mark.parametrize(("total", "startup", "reason"), [
+    (1, 10, "total timeout"), (10, 1, "startup timeout")
+])
+def test_supervisor_counts_initial_launch_time(tmp_path, total, startup, reason):
+    from io import StringIO
+    job = SimpleNamespace(member_pids=lambda: (), members=lambda pids: (), returncode=lambda: None)
+    with pytest.raises(RuntimeError, match=reason):
+        runtime._supervise(job, tmp_path / "console.log", tmp_path / "fluent.trn", StringIO(),
+                           time.monotonic() - 2, total, startup, 10)
 
 
 @WINDOWS
