@@ -43,11 +43,35 @@ def _initial_source(source):
     return "../input/" + next(k for k in source["files"] if k.startswith("source.cas"))
 
 
+def _guard_pair(original, observed, plan, stem):
+    """Allow a measured V221 conversion only at its zero-iteration initial save.
+
+    The accepted initial file then becomes the reference for every solve
+    segment and the independent reopen. A later algorithm switch is invalid.
+    """
+    reference = original
+    if (
+        stem == "initial"
+        and plan.get("convert") is True
+        and plan["mode"] == "transient"
+        and original["mode"] == "steady"
+        and original["scheme"] == 24
+        and observed["scheme"] == 20
+        and not original["phases"]
+        and all(
+            item["format"] == "cff" and item["release"] == "V221" and item["build"] == 10213
+            for item in (original, observed)
+        )
+    ):
+        reference = {**original, "scheme": 20}
+    caseio.guard(reference, observed, mode=plan["mode"])
+
+
 def _pair(folder, stem, original, plan, *, baseline=None):
     case_path = folder / (stem + ".cas.h5")
     data_path = folder / (stem + ".dat.h5")
     info = caseio.case_info(case_path)
-    caseio.guard(baseline or original, info, mode=plan["mode"])
+    _guard_pair(baseline or original, info, plan, stem)
     if info["release"] != plan["release"]:
         raise ValueError("Saved Case release differs from the requested solver")
     return info, caseio.data_info(data_path, info)
@@ -72,8 +96,12 @@ def _accepted(folder, source, req, plan, control, before, count, *, first, basel
         caseio.guard(info, baseline, mode=info["mode"], allow_legacy=True)
     initial_fields = None
     import_errors = None
+    transition = {}
     if first:
         start, initial = _pair(folder, "initial", info, plan, baseline=baseline)
+        if start["scheme"] != info["scheme"]:
+            baseline = start
+            transition = {"native_scheme_change": {"before": info["scheme"], "after": start["scheme"]}}
         if before and (
             not evidence.same_clock(initial, before) or initial["iteration"] != before["iteration"]
         ):
@@ -99,6 +127,7 @@ def _accepted(folder, source, req, plan, control, before, count, *, first, basel
         "final": final,
         "fields": meta,
         "initial_fields": initial_fields,
+        **transition,
         "import_field_error": import_errors,
         "solver": solver,
         "mesh": grid,

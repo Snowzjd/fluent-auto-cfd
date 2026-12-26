@@ -101,6 +101,11 @@ def analyze(checked):
     meta = parts[-1]["fields"]
     warnings = sorted({w for p in parts for w in p["solver"]["warnings"]})
     actions = []
+    if parts[0].get("native_scheme_change") == {"before": 24, "after": 20}:
+        actions.append(
+            "显式转为一阶瞬态时，Fluent 在首次迭代之前把压力速度耦合从 Coupled 切换到 SIMPLE。"
+            "后续各段按转换后的方法核对。请在对比试验中记录此数值设置。"
+        )
     if checked["receipt"].get("review") == "native_early_stop":
         actions.append(
             "原 Case 的 Fluent 收敛判据使稳态迭代提前结束。已按 Data 核算实际迭代数，"

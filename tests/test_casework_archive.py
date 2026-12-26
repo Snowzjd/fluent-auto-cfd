@@ -432,3 +432,35 @@ def test_steady_snapshot_renders_without_fluid_leak(tmp_path, monkeypatch):
     assert "pressure_pa.png" in result["images"] and "streamlines.png" in result["images"]
     assert not result["plot_warnings"]
     assert "data:image/png;base64," in (tmp_path / "plots" / "index.html").read_text("utf-8")
+
+
+def test_initial_explicit_v221_coupled_conversion_only(tmp_path):
+    original = dict(caseio.case_info(cas(tmp_path)), scheme=24)
+    converted = dict(original, mode="transient", scheme=20)
+    plan = {"convert": True, "mode": "transient"}
+    runner._guard_pair(original, converted, plan, "initial")
+    assert original["scheme"] == 24
+    runner._guard_pair(converted, converted, plan, "final")
+    runner._guard_pair(converted, converted, plan, "readback")
+    with pytest.raises(ValueError, match="scheme"):
+        caseio.guard(original, converted, mode="transient")
+    for stage in ("final", "readback"):
+        with pytest.raises(ValueError, match="scheme"):
+            runner._guard_pair(original, converted, plan, stage)
+        with pytest.raises(ValueError, match="scheme"):
+            runner._guard_pair(converted, dict(converted, scheme=24), plan, stage)
+    with pytest.raises(ValueError, match="scheme"):
+        runner._guard_pair(original, converted, dict(plan, convert=False), "initial")
+    for change in (
+        {"mode": "transient"}, {"scheme": 22}, {"release": "V231"},
+        {"build": 10212}, {"phases": {"model": "vof"}}, {"format": "legacy"},
+    ):
+        with pytest.raises(ValueError, match="scheme"):
+            runner._guard_pair(dict(original, **change), converted, plan, "initial")
+    for change in (
+        {"mode": "steady"}, {"scheme": 21}, {"build": 99}, {"energy": True},
+        {"blocked": ["unsupported"]}, {"zones": []}, {"geometry_sha256": "changed"},
+        {"physics_sha256": "changed"}, {"boundary_sha256": "changed"},
+    ):
+        with pytest.raises(ValueError, match="Protected Case"):
+            runner._guard_pair(original, dict(converted, **change), plan, "initial")
