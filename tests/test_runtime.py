@@ -121,8 +121,13 @@ def test_journal_command_logging_resources_and_private_environment(tmp_path, mon
 def test_timeout_terminates_only_owned_tree(tmp_path, monkeypatch, timeouts, transcript, message):
     monkeypatch.setattr(runtime, "_reject_external_sessions", lambda: None)
     directory, journal = _fake_run(tmp_path, _child_code(transcript=transcript))
-    with subprocess.Popen([str(EXE), "-c", "import time; time.sleep(30)"]) as external:
+    # On Windows the venv launcher and CreateProcess can contend while starting two
+    # interpreters concurrently. Start the unrelated process before the timed job.
+    external_ready = tmp_path / "external.ready"
+    ready = "from pathlib import Path; import sys,time; Path(sys.argv[1]).touch(); time.sleep(30)"
+    with subprocess.Popen([str(EXE), "-c", ready, str(external_ready)]) as external:
         try:
+            _wait_for_file(external_ready)
             with pytest.raises(RuntimeError, match=message):
                 runtime.run_fluent(EXE, directory, journal, **timeouts)
             receipt = _read_receipt(directory)
@@ -167,6 +172,43 @@ def test_nonzero_exit_code(tmp_path, monkeypatch):
     receipt = _read_receipt(directory)
     assert receipt["cleanup_verified"] is True
     assert receipt["returncode"] == 7
+
+
+@pytest.mark.parametrize("options", [
+    {"cores": True}, {"cores": 0}, {"cores": 1025}, {"cores": 2.5}, {"mode": "3ddp -i other.jou"},
+    {"poll": "stop"}, {"as_invoker": 1},
+])
+def test_runtime_rejects_untrusted_flags(tmp_path, options):
+    with pytest.raises(ValueError, match="Invalid"):
+        runtime.run_fluent(EXE, tmp_path, tmp_path / "not-created.jou", **options)
+
+
+@WINDOWS
+def test_poll_cancel_records_verified_cleanup(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "_reject_external_sessions", lambda: None)
+    directory, journal = _fake_run(tmp_path, _child_code())
+    (directory / "3ddp").rename(directory / "2ddp")
+
+    def poll():
+        if (directory / "fluent.trn").exists():
+            raise RuntimeError("Stopped by request")
+
+    with pytest.raises(RuntimeError, match="Stopped by request"):
+        runtime.run_fluent(EXE, directory, journal, timeout_s=10, mode="2ddp", cores=4, poll=poll)
+    receipt = _read_receipt(directory)
+    assert receipt["cleanup_verified"] and receipt["argv"][1:4] == ["2ddp", "-g", "-t4"]
+    assert not psutil.pid_exists(receipt["root_pid"])
+    assert not psutil.pid_exists(int((directory / "child.pid").read_text()))
+
+
+def test_private_bundle_environment_does_not_leak(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime.sys, "_MEIPASS", str(tmp_path), raising=False)
+    outside = str(tmp_path) + "-other"
+    env = {"PATH": os.pathsep.join([str(tmp_path), outside, str(tmp_path / "Qt")]),
+           "QT_PLUGIN_PATH": "internal", "_PYI_FROZEN": "yes", "PYTHONHOME": "internal",
+           "ANSYSCL_BIND_TO_LOOPBACK": "1"}
+    assert runtime._external_environment(env) == {"PATH": outside, "ANSYSCL_BIND_TO_LOOPBACK": "1"}
+    assert "PYTHONHOME" in env
 
 
 @WINDOWS

@@ -7,13 +7,14 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 
 import yaml
 from yaml.events import AliasEvent, CollectionEndEvent, CollectionStartEvent
 
 from .models import CaseConfig, VERSION
 
-_TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
+_TEMPLATES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3])) / "templates"
 _MAX_BYTES = 1024 * 1024
 _MAX_DEPTH = 24
 

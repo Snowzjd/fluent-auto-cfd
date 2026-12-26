@@ -13,11 +13,62 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+from typing import Callable
 
 import psutil
+
+
+def _external_environment(env: dict[str, str]) -> dict[str, str]:
+    """Do not make external solvers resolve a launcher bundle's Qt or Python."""
+    root = getattr(sys, "_MEIPASS", "")
+    if not root:
+        return env
+    base = os.path.normcase(os.path.abspath(root))
+
+    def inside(path: str) -> bool:
+        name = os.path.normcase(os.path.abspath(path.strip('"')))
+        return name == base or name.startswith(base + os.sep)
+
+    clean = {}
+    for key, value in env.items():
+        name = key.upper()
+        if name.startswith(("_PYI_", "PYINSTALLER_", "QT_", "QML")):
+            continue
+        if name in ("PYTHONHOME", "PYTHONPATH", "MPLCONFIGDIR"):
+            continue
+        if name == "PATH":
+            value = os.pathsep.join(part for part in value.split(os.pathsep) if not inside(part))
+        clean[key] = value
+    return clean
+
+
+@contextmanager
+def _external_dll_search():
+    """Limit the process-wide change to the suspended CreateProcess call."""
+    if os.name != "nt" or not getattr(sys, "_MEIPASS", ""):
+        yield
+        return
+    api = ct.WinDLL("kernel32", use_last_error=True)
+    get, set_dir = api.GetDllDirectoryW, api.SetDllDirectoryW
+    get.argtypes = wt.DWORD, wt.LPWSTR
+    get.restype = wt.DWORD
+    set_dir.argtypes = (wt.LPCWSTR,)
+    set_dir.restype = wt.BOOL
+    previous = ct.create_unicode_buffer(32768)
+    n = get(len(previous), previous)
+    if n >= len(previous):
+        raise RuntimeError("Cannot preserve the DLL search directory")
+    if not set_dir(None):
+        raise ct.WinError(ct.get_last_error())
+    try:
+        yield
+    finally:
+        if not set_dir(previous.value or None):
+            raise ct.WinError(ct.get_last_error())
 
 
 CREATE_SUSPENDED = 0x00000004
@@ -253,10 +304,11 @@ class _WindowsJob:
                 entries = [f"{key}={env[key]}" for key in sorted(env, key=str.casefold)]
                 environment = ct.create_unicode_buffer("\0".join(entries) + "\0")
             flags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW
-            self._checked(self.api.CreateProcessW(
-                argv[0], command, None, None, True, flags, environment, str(cwd),
-                ct.byref(startup), ct.byref(self.process),
-            ))
+            with _external_dll_search():
+                self._checked(self.api.CreateProcessW(
+                    argv[0], command, None, None, True, flags, environment, str(cwd),
+                    ct.byref(startup), ct.byref(self.process),
+                ))
         finally:
             for handle in duplicates:
                 self.api.CloseHandle(handle)
@@ -489,7 +541,7 @@ def _sample(resources, identities, elapsed, *, phase, snapshot):
     print(json.dumps(record), file=resources, flush=True)
 
 
-def _supervise(job, console, transcript, resources, started, timeout_s, startup_s, stall_s):
+def _supervise(job, console, transcript, resources, started, timeout_s, startup_s, stall_s, poll=None):
     previous = (0, 0)
     last_progress = started
     has_started = False
@@ -502,6 +554,8 @@ def _supervise(job, console, transcript, resources, started, timeout_s, startup_
         now = time.monotonic()
         elapsed = now - started
         exited = code is not None and (code != 0 or not pids)
+        if poll is not None:
+            poll()
         if now >= next_sample or exited:
             snapshot = _resource_snapshot(console.parent)
             resource_error = None
@@ -544,8 +598,16 @@ def run_fluent(
     startup_s: float = 180,
     stall_s: float = 600,
     double_pipe: bool = False,
+    mode: str = "3ddp",
+    cores: int = 1,
+    as_invoker: bool = False,
+    poll: Callable[[], None] | None = None,
 ) -> dict:
     """Run a local journal and return its execution receipt after verified cleanup."""
+    if mode not in ("2d", "2ddp", "3d", "3ddp") or type(cores) is not int or not 1 <= cores <= 1024:
+        raise ValueError("Invalid solver mode or core count")
+    if type(as_invoker) is not bool or (poll is not None and not callable(poll)):
+        raise ValueError("Invalid process options")
     for seconds in (timeout_s, startup_s, stall_s):
         if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
             raise RuntimeError("Fluent timeouts must be positive and finite")
@@ -565,7 +627,7 @@ def run_fluent(
     if not directory.is_dir() or journal.parent != directory or not journal.is_file():
         raise RuntimeError("Fluent journal must be a file in the run directory")
 
-    argv = [str(exe), "3ddp", "-g", "-t1", "-i", journal.name]
+    argv = [str(exe), mode, "-g", f"-t{cores}", "-i", journal.name]
     console_path = directory / "console.log"
     transcript = directory / "fluent.trn"
     receipt_path = directory / "execution.json"
@@ -594,10 +656,12 @@ def run_fluent(
 
                     private_temp = tempfile.mkdtemp(prefix="fluent-temp-", dir=directory)
                     env = dict(os.environ, TEMP=private_temp, TMP=private_temp, ANSYSCL_BIND_TO_LOOPBACK="1")
+                    if as_invoker:
+                        env["__COMPAT_LAYER"] = (env.get("__COMPAT_LAYER", "") + " RunAsInvoker").strip()
                     with console_path.open("xb") as console:
                         job = _WindowsJob()
-                        job.launch(argv, directory, env, console)
-                        _supervise(job, console_path, transcript, resources, started, timeout_s, startup_s, stall_s)
+                        job.launch(argv, directory, _external_environment(env), console)
+                        _supervise(job, console_path, transcript, resources, started, timeout_s, startup_s, stall_s, poll)
             except KeyboardInterrupt:
                 error = "Fluent execution interrupted"
             except Exception as exc:

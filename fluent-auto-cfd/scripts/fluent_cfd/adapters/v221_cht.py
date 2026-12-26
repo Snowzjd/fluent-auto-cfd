@@ -14,12 +14,13 @@ _CLOCK = """(format #t "CFD_TIME ~a~%" (rpgetvar 'flow-time))
 (format #t "CFD_TSTEP ~a~%" (rpgetvar 'time-step))"""
 
 
-def setup(case: CaseConfig, zones: dict, mesh_format: str) -> str:
+def physics_commands(case: CaseConfig, zones: dict, *, second_order: bool) -> list[str]:
+    """Resolve model, numerics and boundary commands only for a mesh-based setup."""
     validate_v221(case)
     z = checked_names(zones)
-    order = int(is_second_order(case))
+    order = int(second_order)
     commands = [
-        _read(mesh_format), _MESH, "/define/models/viscous/laminar yes",
+        "/define/models/viscous/laminar yes",
         "/define/models/energy? yes no no no yes",
         f"/define/operating-conditions/operating-pressure {case.physics.operating_pressure_pa}",
         *(material_commands(case) if is_nitrogen(case) else ["/define/materials/copy fluid water-liquid"]),
@@ -45,6 +46,12 @@ def setup(case: CaseConfig, zones: dict, mesh_format: str) -> str:
             f"/define/boundary-conditions/pressure-outlet {zone['outlet']} "
             f"yes no {b.outlet_gauge_pressure_pa} no {b.backflow_temperature_k} no yes yes no no no",
         ])
+    return commands
+
+
+def setup(case: CaseConfig, zones: dict, mesh_format: str) -> str:
+    z = checked_names(zones)
+    commands = [_read(mesh_format), _MESH, *physics_commands(case, z, second_order=is_second_order(case))]
     if isinstance(case.control, TransientControl):
         commands += ["/define/models/unsteady-1st-order? yes", f"/solve/set/time-step {case.control.time_step_s}"]
     commands += ["/solve/monitors/residual/check-convergence? no no no no no", _READBACK,
