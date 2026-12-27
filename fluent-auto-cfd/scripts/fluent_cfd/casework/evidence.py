@@ -33,6 +33,15 @@ class NumericalError(ValueError):
     """A bounded rollback may be attempted for this category alone."""
 
 
+class ReopenFluxError(ValueError):
+    """All reports parsed successfully, but external mass terms exceeded their limits."""
+
+    def __init__(self, report, exceeded):
+        super().__init__("Independent reopen boundary flux differs: " + ", ".join(exceeded))
+        self.report = report
+        self.exceeded = exceeded
+
+
 def _num(value):
     if not re.fullmatch(_NUMBER, value):
         raise ValueError(f"Invalid native numeric token {value[:32]}")
@@ -362,6 +371,7 @@ def parse_reopen(text, info, final, record):
     interior = {z["name"] for z in info["zones"] if z["kind"] == "interior"}
     external_scale = sum(abs(v) for k, v in record["mass_kg_s"].items() if k not in interior | {"Net"})
     changes = {}
+    exceeded = {}
     for key, fields in result.items():
         if not isinstance(fields, dict):
             continue
@@ -373,8 +383,9 @@ def parse_reopen(text, info, final, record):
             # throughput. A near-zero outlet cannot be its own error scale.
             deltas = {name: abs(value - record[key][name]) for name, value in fields.items()}
             limit = max(1e-12, 2e-6 * external_scale)
-            if any(v > limit for k, v in deltas.items() if k not in interior):
-                raise ValueError(f"Independent reopen boundary flux differs: {key}")
+            bad = [k for k, v in deltas.items() if k not in interior and v > limit]
+            if bad:
+                exceeded[key] = sorted(bad)
             changes[key] = {
                 "absolute_deltas_kg_s": deltas,
                 "mixture_scale_kg_s": external_scale,
@@ -385,4 +396,6 @@ def parse_reopen(text, info, final, record):
             raise ValueError(f"Independent reopen report differs: {key}")
     if changes:
         result["reconstructed_fluxes"] = changes
+    if exceeded:
+        raise ReopenFluxError(result, exceeded)
     return result

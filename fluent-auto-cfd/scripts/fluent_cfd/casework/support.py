@@ -210,6 +210,11 @@ def diagnose(path):
             "核对原始与复开 Data 的相变源项差异及主变量误差，保留原始 Data。",
         ),
         (
+            "reconstructed_boundary_flux",
+            r"reconstructed_boundary_flux",
+            "对照原生边界报告和面重建证据，查看 port-directions.csv 与归档原始质量偏差。",
+        ),
+        (
             "license",
             r"license checkout failed|license manager error|no valid license|license server.*down",
             "检查 Fluent 版本、许可服务器和并行授权。不要修改算例。",

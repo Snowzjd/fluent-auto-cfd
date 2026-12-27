@@ -9,6 +9,8 @@ from .storage import regular, signature
 
 
 def _named_setting(text: str, name: str):
+    if len(re.findall(r"\(" + re.escape(name) + r"\s", text)) != 1:
+        return None
     m = re.search(r"\(" + re.escape(name) + r" \(constant \. ([^() ]+)\)\)", text)
     if m:
         n = float(m[1])

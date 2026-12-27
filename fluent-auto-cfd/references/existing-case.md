@@ -217,6 +217,38 @@ $run = '.\runs\boiling-01'
 4. 三维每段计算域内质量变化 ΔM，与步末边界净流量积分 I 比较。归一化差异为 `|ΔM − I| / max(|ΔM|, |I|, Q)`，Q 为各步端口绝对流量和的一半乘以步长后累加。零尺度时留空。外加质量源和步末积分误差都可能导致偏差。默认 `--storage-limit 0.05` 同时检查储量差异以及可用的混合物和分相质量积分相对差异。超限后停止推进、保存结果并独立复开，返回 `review_required`。
 5. 末态另开 Solver，读取已保存 Case/Data、重发报告、写出 `readback`，不再推进。主变量逐单元以相对和绝对容差 `1e-10` 核对。多相边界质量流量和 Net 的复开容差为 `max(1e-12 kg/s, 2e-6 × 外部混合物流量绝对值之和)`，内部面重建差异单列。`SV_MASS_TRANSFER` 保留原始范围，复开重建差异超过 `max(1e-10, 5e-8 × 原字段绝对峰值)` 时要求复核。不能仅凭该原生量推断局部蒸发率、热流分配或潜热守恒。
 
+### 逐面回流与逐单元 Lee 复核
+
+以下操作只读已有文件。完整源码使用 `& $py -B $cli`，便携包用 `& .\AutoCFD.exe`。选用同一时刻、同一网格和同一边界的 CFF 文件，不能用稍晚时刻的另一次求解代替零步复读。这里的 `part-0001` 应换成实际最后保存的检查点。
+
+```powershell
+$saved = @('--case','D:\CFD\run01\part-0001\final.cas.h5',
+           '--data','D:\CFD\run01\part-0001\final.dat.h5')
+& $py -B $cli case inspect @saved --fields
+& $py -B $cli case phase-audit @saved --output 'D:\CFD\audit01'
+
+$again = @('--readback-case','D:\CFD\run01\reopen\readback.cas.h5',
+           '--readback-data','D:\CFD\run01\reopen\readback.dat.h5')
+& $py -B $cli case phase-audit @saved @again --output 'D:\CFD\audit02' --strict
+```
+
+适用于 **Fluent 2022 R1 V221 Build 10213、三维、瞬态、能量方程开启、两相 VOF 蒸发冷凝 Lee 模型**。按质量传递相对的域编号确认液相与汽相，不按数字大小假定相序。只使用原始常数饱和温度和蒸发、冷凝系数。参数缺失、由函数给定、缺少原始传质场或边界面流量时，返回明确的不可用或待复核标记，不用默认值补齐。二维、轴对称、Eulerian/RPI 和其他发行版仍走各自的常规检查。命令不会改变 Case、几何、物性、边界或求解设置。
+
+| 要看的量 | 文件与读法 |
+|---|---|
+| 端口局部回流 | `port-directions.csv` 按面累加流入和流出，各用正值。`net_outward_kg_s` 为流出减流入。出口的流入为回流，入口的流出为反向流。`reverse_area_fraction` 按面面积加权，不能用回流面数直接代替。压力远场只分流入和流出。 |
+| 回流面定位 | `port-faces.csv` 记录原生面号、相邻流体单元号、面面积、相分率和可用流量。CFF `SV_FLUX` 对外部边界以流出为正，方向与 Fluent 端口净流入报告相反。逐面值本身是质量流量，不再乘面积。面积使用多边形面积向量的模。 |
+| 传质率 | `lee-sources.csv` 同时给出原生和复算的蒸发、冷凝与净蒸发质量率。只对流体单元按原生体积积分，正值表示蒸发，负值表示冷凝。`lee-exceptions.csv` 仅列超差单元。加 `--cell-csv` 改为写全量 `lee-cells.csv`。 |
+| 复读差异 | `phase-audit.json` 含参数、输入与表格 SHA-256、逐面复读一致性、已检查主字段清单和原始差异。输出目录必须是新目录。未指定 `--output` 时只输出 JSON。 |
+
+令 `d = (T − Tsat) / Tsat`。过热时逐格计算 `f_evap × α_l × ρ_l × d`，过冷时计算 `f_cond × α_v × ρ_v × d`，饱和时为零。单元率的单位为 kg/(m³·s)。逐格比较阈值为 `1e-9 + 2e-7 × |原始值|`，与上文求解器复开的全场峰值阈值分开记录。局部超差可能与保存时的源项更新顺序有关，不能仅凭超差把原始场替换成重建值。
+
+`outlet_history` 汇总每个出口的有效保存点、双向流动次数、已采样的最大回流质量率及最后一次观测到回流的时刻。只计入原始保存时刻，排除零步复读。`reverse_to_inlet` 是该出口回流量占所有指定入口总流入量的比例，分母缺失或为零时留空。这个比例和回流面积占比含义不同。
+
+**自动化判读**。`case phase-audit` 正常输出的 `status` 为 `checked` 或 `review_required`。后者的原因见 `review_reasons`。默认允许脚本先收集复核数据，添加 `--strict` 后待复核会返回退出码 1 和 `passed=false`。输入错误与不同网格、边界、物理模型或时钟会直接失败。`reverse_flow_observed` 记录是否测得反向流，单独发生回流不等于数值核对失败。`--sha256`、`--data-sha256`、`--readback-sha256` 和 `--readback-data-sha256` 可分别锁定四个输入。两对独立文件本身不能证明第二个 Solver 的运行过程，需同时检查 `case verify` 的原始归档。
+
+**受管求解**。`case status` 中的 `phase_monitor` 对应最近保存的已采纳检查点。`case report` 自动汇总初始保存、每个采纳检查点和零步复读，导出 `port-directions.csv` 与 `lee-sources.csv`，不会给未保存的步插值。`case verify-report --archive` 按归档重算新增表格。若复开外部质量流量超出原容差，只有原生进出报告与两个保存场分别一致、各端口均为逐面可证的纯相、密度及体积流量和面相分数不变、改变的质量流量逐面等于原体积流量乘以密度、已核查的其他单元场不变且读回源项符合 Lee 公式至舍入量级时，才允许保留 `review_required` 归档。原始超差列在 `case-manifest.json` 的 `readback.boundary_reconstruction`，退出仍不通过。热量报告、网格、边界和时钟核对不放宽。任何核对都不能替代时间步敏感性、物性适用范围或工程验收。
+
 ## 观察、暂停、恢复与停止
 
 `case solve` 在前台运行。用同一工作目录下的另一个 PowerShell 窗口查看或发送请求，并在该窗口重新设置 `$py`、`$cli` 和 `$run`。

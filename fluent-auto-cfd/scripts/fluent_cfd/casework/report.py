@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from ..results import document
+from . import lee_audit, phase_audit
 from .analysis import analyze, net_quality, pressure_drop
 from .caseio import case_info, open_ports
 from .fields import fields
@@ -60,6 +61,8 @@ def _csv(root, name, rows, verify=None):
 
 
 def _tables(checked, analysis, root, verify=None):
+    if "phase_audit" in analysis:
+        phase_audit.tables(root, analysis["phase_audit"], verify)
     info = checked["bundle"]["source"]["case"]
     rows = [r for part in checked["parts"] for r in part["rows"]]
     _csv(
@@ -193,6 +196,129 @@ code{overflow-wrap:anywhere;font-size:12px}footer{padding:12px 0}
 @media(max-width:600px){main{padding:10px}header,section{padding:16px}h1{font-size:23px}}
 @media print{body{background:white}main{padding:0}section,figure,tr{break-inside:avoid}nav{display:none}}
 """
+
+
+def _phase_html(diagnostics):
+    reviewed = bool(diagnostics["review_reasons"])
+    snapshots = diagnostics["frames"]
+    frames = snapshots if len(snapshots) <= 8 else [*snapshots[:2], *snapshots[-6:]]
+    parts = ['<section id="lee"><h2>VOF 回流与 Lee 传质复核</h2>']
+    parts.append(
+        "<p>部分字段缺失或超出容差，需复核。</p>" if reviewed else "<p>可用传质数据符合逐格容差。</p>"
+    )
+    parts.append(
+        "<p>以已保存的面为准，流入和流出分别取正数。出口的流入、入口的流出均记为回流。"
+        "零步复读与原保存时刻相同。未保存的时间步不作插值。</p>"
+    )
+    if history := diagnostics["outlet_history"]:
+        parts.append(
+            _table(
+                [
+                    "出口",
+                    "有效 / 保存点",
+                    "测到回流",
+                    "双向流动",
+                    "峰值 / kg·s⁻¹",
+                    "峰值时刻 / s",
+                    "末次回流时刻 / s",
+                ],
+                [
+                    [
+                        zone,
+                        f"{p['measured']} / {p['saved']}",
+                        p["reverse"],
+                        p["mixed"],
+                        p["peak_reverse_kg_s"],
+                        p["peak_time_s"],
+                        p["last_reverse_time_s"],
+                    ]
+                    for zone, p in history.items()
+                ],
+            )
+        )
+        parts.append(
+            "<p>出口汇总包含初始保存和已采纳的段末检查点，排除同一时刻的复读。"
+            "双向流动指同一出口同时存在流入面与流出面。</p>"
+        )
+
+    def frame_name(frame):
+        return {"initial": "初始", "readback": "零步复读"}.get(frame["frame"], frame["frame"])
+
+    parts.append(
+        _table(
+            [
+                "检查点",
+                "时间 / s",
+                "端口",
+                "流入 / kg·s⁻¹",
+                "流出 / kg·s⁻¹",
+                "回流面数",
+                "回流面积 / %",
+                "原生报告",
+            ],
+            [
+                [
+                    frame_name(r),
+                    r["time_s"],
+                    name,
+                    p.get("inward_kg_s"),
+                    p.get("outward_kg_s"),
+                    p.get("reverse_faces"),
+                    100 * p["reverse_area_fraction"] if "reverse_area_fraction" in p else None,
+                    "核对一致"
+                    if p.get("matches_native_report") and p["status"] == "measured"
+                    else "待核对"
+                    if p["status"] != "measured"
+                    else None,
+                ]
+                for r in frames
+                for name, p in r["ports"].items()
+            ],
+        )
+    )
+    parts.append(
+        "<p>按液相过热蒸发、汽相过冷冷凝复算。下表两项质量率为公式的体积分。"
+        "逐格偏差容差为 10⁻⁹ kg/(m³·s) 加原始值绝对值的 2 × 10⁻⁷ 倍。</p>"
+    )
+    parts.append(
+        _table(
+            ["检查点", "物理步", "蒸发 / kg·s⁻¹", "冷凝 / kg·s⁻¹", "超差单元", "最大容差比", "最差单元 ID"],
+            [
+                [
+                    frame_name(r),
+                    r["step"],
+                    r["lee"].get("formula", {}).get("evaporation_kg_s"),
+                    r["lee"].get("formula", {}).get("condensation_kg_s"),
+                    *(
+                        r["lee"].get("delta", {}).get(k)
+                        for k in ("exceed_count", "max_ratio", "worst_cell_id")
+                    ),
+                ]
+                for r in frames
+            ],
+        )
+    )
+    if pair := diagnostics.get("comparison"):
+        if pair.get("consistent_with_lee_rebuild"):
+            parts.append(
+                "<p>已检查的源项以外单元场逐值相同，复读传质场与 Lee 复算仅有舍入量级的差异。"
+                "这与派生场重建一致，原始超差仍保留。</p>"
+            )
+        if pair["changed_cell_fields"]:
+            parts.append("<p>检测到其他单元场发生变化，不能把差异仅归因于源项重建。</p>")
+        exact = [name for name, p in pair["ports"].items() if p["status"] == "exact_face_product"]
+        if exact:
+            parts.append(
+                "<p>" + escape("、".join(exact)) + " 的纯相面流量复读值逐面等于原始体积流量乘以密度，"
+                "两项因子与面相分数均未变。收支分析仍采用原生报告。</p>"
+            )
+    if len(frames) < len(snapshots):
+        parts.append("<p>此处展示前两个与最后六个保存点。</p>")
+    parts.append(
+        "<p>完整明细见同目录的 port-directions.csv、lee-sources.csv 和 analysis.json。"
+        "详细逐面或超差单元清单可用 case phase-audit 导出。</p></section>"
+    )
+    return "".join(parts)
 
 
 def _html(root, checked, a, images, notes):
@@ -426,6 +552,8 @@ def _html(root, checked, a, images, notes):
         )
         + "</section>"
     )
+    if "phase_audit" in a:
+        body.append(_phase_html(a["phase_audit"]))
     if images or notes:
         body.append('<section id="figures"><h2>曲线与截面</h2>')
         body.extend("<p>" + escape(n) + "</p>" for n in notes)
@@ -473,6 +601,8 @@ def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, c
         raise ValueError("Choose a new report outside the original calculation")
     root = fresh(output)
     a = analyze(checked)
+    if lee_audit.supported(checked["bundle"]["source"]["case"]):
+        a["phase_audit"] = phase_audit.archive(checked)
     _tables(checked, a, root)
     images = []
     notes = []
@@ -504,6 +634,7 @@ def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, c
         root / "report-manifest.json",
         {
             "schema": "case-report/v1",
+            **({"phase_diagnostics":phase_audit.SCHEMA} if "phase_audit" in a else {}),
             "files": inventory,
             "case_manifest_sha256": checked["receipt"]["manifest_sha256"],
             "plots": plots,
@@ -577,6 +708,12 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
     }
     if obj["cell_csv"]:
         required.add("cells.csv")
+    if "phase_diagnostics" in obj or "phase_audit" in data:
+        if (obj.get("phase_diagnostics")!=phase_audit.SCHEMA or
+                not isinstance(data.get("phase_audit"),dict) or
+                data["phase_audit"].get("schema")!=phase_audit.SCHEMA):
+            raise ValueError("Invalid VOF diagnostics reference")
+        required.update(("lee-sources.csv","port-directions.csv"))
     if set(files) != required:
         raise ValueError("Incomplete report table or image inventory")
     for name in images:
@@ -588,6 +725,8 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
 
         checked = replay(archive, expected=source_hash)
         actual = {**analyze(checked), "images": images, "plot_warnings": notes}
+        if "phase_diagnostics" in obj:
+            actual["phase_audit"] = phase_audit.archive(checked)
         if canonical(data) != canonical(actual):
             raise ValueError("Recomputed metrics differ from the Case report")
         _tables(checked, actual, root, verify=files)

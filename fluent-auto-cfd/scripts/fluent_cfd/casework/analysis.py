@@ -171,6 +171,11 @@ def analyze(checked):
             "独立复开时输运主变量通过逐单元核对，但重建的相变源项差异超过复核阈值。"
             "请保留原始 Data 并核查末步源项，不用复开重建值替换原始值。"
         )
+    if (checked["manifest"].get("readback") or {}).get("boundary_reconstruction"):
+        actions.append(
+            "独立复开时边界质量流量超过原核对阈值。已逐面复现纯相出口或入口流量重建，"
+            "完整差异见归档 readback.boundary_reconstruction。保留原生值与待复核状态。"
+        )
     if checked["receipt"].get("review") == "phase_storage_mismatch":
         actions.append(
             "本段总质量变化与边界净流入的归一化差异超过复核阈值，后续推进已停止。"
