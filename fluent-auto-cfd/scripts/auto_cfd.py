@@ -8,14 +8,16 @@ from pathlib import Path
 import sys
 
 
-def parser():
-    app = argparse.ArgumentParser(description="V221 serial Fluent Solver automation")
+def parser(*, case_only=False):
+    app = argparse.ArgumentParser(description="Fluent Solver automation and offline evidence checks")
     actions = app.add_subparsers(dest="command", required=True)
     actions.add_parser("discover", help="list verified launchers without starting Fluent")
-    from fluent_cfd.config import commands
-    commands.register(actions)
     from fluent_cfd.casework import commands as case_commands
     case_commands.register(actions)
+    if case_only:
+        return app
+    from fluent_cfd.config import commands
+    commands.register(actions)
     from fluent_cfd.batch import commands as batch_commands
     batch_commands.register(actions)
     from fluent_cfd.diagnostics import commands as diagnostic_commands
@@ -130,7 +132,10 @@ def invoke(args, *, on_run=None):
     if args.command == "case":
         from fluent_cfd.casework import commands as case_commands
         return case_commands.invoke(args, on_run=on_run)
-    from fluent_cfd import environment, pipeline
+    if args.command == "discover":
+        from fluent_cfd import environment
+        return {"installations": environment.discover()}
+    from fluent_cfd import pipeline
     from fluent_cfd.diagnostics import commands as diagnostic_commands
     if args.command in diagnostic_commands.COMMANDS:
         return diagnostic_commands.invoke(args)
@@ -176,8 +181,6 @@ def invoke(args, *, on_run=None):
     if args.command == "config":
         from fluent_cfd.config import commands
         return commands.invoke(args)
-    if args.command == "discover":
-        return {"installations": environment.discover()}
     if args.command == "case-settings":
         from fluent_cfd.post.case_settings import audit_settings
         return audit_settings(args.directory)
@@ -263,7 +266,10 @@ def invoke(args, *, on_run=None):
 
 
 def main(argv=None):
-    return dispatch(parser().parse_args(argv))
+    # Avoid loading unrelated mesh, optimization and diagnostics models for read-only lookups.
+    argv = sys.argv[1:] if argv is None else list(argv)
+    case_only = bool(argv) and argv[0] in ("case", "discover")
+    return dispatch(parser(case_only=case_only).parse_args(argv))
 
 
 def dispatch(args, *, on_run=None):

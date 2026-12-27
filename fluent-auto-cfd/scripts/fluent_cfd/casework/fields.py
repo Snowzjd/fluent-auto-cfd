@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import math
+from contextlib import closing
+from itertools import zip_longest
 from pathlib import Path
 
 import h5py
 import numpy as np
 
-from .caseio import _safe, _single
+from .caseio import _safe, _single, blocks
 
 
 def _array(group, key):
     dataset = _safe(group, key)
-    if not isinstance(dataset, h5py.Dataset) or dataset.ndim not in (1, 2) or dataset.dtype.kind not in "fiu":
+    if (
+        not isinstance(dataset, h5py.Dataset)
+        or dataset.ndim not in (1, 2)
+        or dataset.dtype.kind not in "fiu"
+    ):
         raise ValueError(f"Invalid CFF array {key}")
     if dataset.size > 500_000_000:
         raise ValueError("Array too large for this in-memory reduction")
@@ -21,6 +27,8 @@ def _array(group, key):
 
 
 def _read_chunks(group, size, *, components=1, missing=False, dtype=float):
+    if size <= 0 or components * size > 500_000_000:
+        raise ValueError("Array too large for this in-memory reduction")
     shape = (size, components) if components > 1 else (size,)
     values = np.full(shape, np.nan if dtype is float else 0, dtype=dtype)
     seen = np.zeros(size, dtype=bool)
@@ -29,36 +37,64 @@ def _read_chunks(group, size, *, components=1, missing=False, dtype=float):
         lo, hi = _single(dataset.attrs, "minId") - 1, _single(dataset.attrs, "maxId")
         if lo < 0 or hi > size or lo >= hi or seen[lo:hi].any():
             raise ValueError("Overlapping or invalid CFF index ranges")
-        arr = _array(group, k)
-        if arr.shape != values[lo:hi].shape or not np.isfinite(arr).all():
+        if (
+            not isinstance(dataset, h5py.Dataset)
+            or dataset.dtype.kind not in "fiu"
+            or dataset.shape != values[lo:hi].shape
+        ):
             raise ValueError("Nonfinite CFF values or mismatched dimensions")
-        if dtype is int and arr.dtype.kind not in "iu":
+        if dtype is int and dataset.dtype.kind not in "iu":
             raise ValueError("Invalid connectivity indices")
-        values[lo:hi] = arr
+        start = lo
+        for chunk in blocks(dataset):
+            if not np.isfinite(chunk).all():
+                raise ValueError("Nonfinite CFF values or mismatched dimensions")
+            end = start + len(chunk)
+            values[start:end] = chunk
+            start = end
         seen[lo:hi] = True
     if not seen.any() or (not missing and not seen.all()):
         raise ValueError("Missing CFF index ranges")
     return values
 
 
-def _zone_mask(mesh, info):
+def fluid_ranges(mesh, info):
+    """Return sorted half-open intervals without allocating a byte per cell."""
     fluid = {z["id"] for z in info["zones"] if z["kind"] == "fluid"}
     cells = info["cellCount"]
-    mask = np.zeros(cells, dtype=bool)
-    taken = np.zeros(cells, dtype=bool)
     topo = _safe(mesh, "cells/zoneTopology")
-    ids, starts, ends = (_array(topo, k) for k in ("id", "minId", "maxId"))
-    if not fluid <= set(map(int, ids)):
-        raise ValueError("Missing fluid cell zone")
-    for i, start, end in zip(ids, starts, ends, strict=True):
-        lo, hi = int(start) - 1, int(end)
-        if not 0 <= lo < hi <= cells or taken[lo:hi].any():
+    arrays = []
+    for key in ("id", "minId", "maxId"):
+        ds = _safe(topo, key)
+        if (
+            not isinstance(ds, h5py.Dataset)
+            or ds.ndim != 1
+            or ds.dtype.kind not in "iu"
+            or not 0 < ds.size <= cells
+        ):
             raise ValueError("Invalid cell zone ranges")
-        taken[lo:hi] = True
-        if int(i) in fluid:
-            mask[lo:hi] = True
-    if not taken.all() or not mask.any():
+        arrays.append(_array(topo, key))
+    zones = sorted((int(start) - 1, int(end), int(i)) for i, start, end in zip(*arrays, strict=True))
+    if not fluid <= {i for _, _, i in zones}:
+        raise ValueError("Missing fluid cell zone")
+    last = 0
+    ranges = []
+    for lo, hi, i in zones:
+        if last != lo or not lo < hi <= cells:
+            raise ValueError("Invalid cell zone ranges")
+        last = hi
+        if i in fluid:
+            ranges.append((lo, hi))
+    if last != cells or not ranges:
         raise ValueError("Incomplete cell zone inventory")
+    return ranges
+
+
+def _zone_mask(mesh, info):
+    ranges = fluid_ranges(mesh, info)
+    mask = np.zeros(info["cellCount"], dtype=bool)
+    for lo, hi in ranges:
+        mask[lo:hi] = True
     return mask
 
 
@@ -116,7 +152,9 @@ def _area(arrays):
     interior = c1 >= 0
     n = len(arrays["fluid"])
     area = (
-        np.abs(np.bincount(c0, cross, minlength=n) - np.bincount(c1[interior], cross[interior], minlength=n))
+        np.abs(
+            np.bincount(c0, cross, minlength=n) - np.bincount(c1[interior], cross[interior], minlength=n)
+        )
         / 2
     )
     if not np.isfinite(area).all() or np.any(area <= 0):
@@ -133,10 +171,14 @@ def measures(path: Path, info: dict):
     return integrate_cells(arrays)["volumes_m3"]
 
 
-def fields(case_path: Path, data_path: Path, info: dict):
-    count = info["cellCount"]
+def _fluid_mask(case_path, info):
     with h5py.File(case_path, "r") as case:
-        fluid = _zone_mask(_safe(case, "meshes/1"), info)
+        return _zone_mask(_safe(case, "meshes/1"), info)
+
+
+def _field_items(data_path, info, fluid, *, align_optional=False):
+    """Yield one quantity at a time. Only the speed accumulator spans velocity components."""
+    count = info["cellCount"]
     with h5py.File(data_path, "r") as data:
         base = _safe(data, "results/1")
 
@@ -145,54 +187,98 @@ def fields(case_path: Path, data_path: Path, info: dict):
             if optional and name not in cells:
                 return None
             v = _read_chunks(_safe(cells, name), count, missing=not all_cells)
-            if not np.isfinite(v[fluid]).all():
+            if not np.all(np.isfinite(v), where=fluid):
                 raise ValueError(f"Missing {name} in fluid cells")
             if not all_cells:
                 v[~fluid] = np.nan
             return v
 
-        out = {"pressure_pa": read("SV_P")}
+        def velocity(phase, suffix):
+            speed2 = np.zeros(count, dtype=float)
+            for name, var in zip("xyz"[: info["dimension"]], ("SV_U", "SV_V", "SV_W"), strict=False):
+                component = read(var, phase)
+                speed2 += np.square(component)
+                yield f"v{name}{suffix}_m_s", component
+                del component
+            np.sqrt(speed2, out=speed2)
+            if not np.all(np.isfinite(speed2), where=fluid):
+                raise ValueError("Nonfinite velocity magnitude")
+            yield f"speed{suffix}_m_s", speed2
+
         mp = info["phases"]
         eulerian = mp and mp["mechanism"] == "eulerian-boiling"
-
-        def velocity(phase, suffix):
-            for name, var in zip("xyz"[: info["dimension"]], ("SV_U", "SV_V", "SV_W")):
-                out[f"v{name}{suffix}_m_s"] = read(var, phase)
-            out[f"speed{suffix}_m_s"] = np.sqrt(
-                sum(out[f"v{x}{suffix}_m_s"] ** 2 for x in "xyz"[: info["dimension"]])
-            )
-
+        yield "pressure_pa", read("SV_P")
         if not eulerian:
-            velocity(1, "")
-        if info["energy"] and not eulerian:
-            out["temperature_k"] = read("SV_T", all_cells=True)
-            if np.any(out["temperature_k"] <= 0):
-                raise ValueError("Nonpositive absolute temperature")
-        if mp:
-            for name in ("liquid", "vapor"):
-                phase = mp[name + "_id"]
-                out[name + "_fraction"] = read("SV_VOF", phase)
-                out[name + "_density_kg_m3"] = read("SV_DENSITY", phase)
-                if np.any(out[name + "_density_kg_m3"][fluid] <= 0):
-                    raise ValueError("Nonpositive phase density")
-                if eulerian:
-                    velocity(phase, "_" + name)
-                    out[name + "_temperature_k"] = read("SV_T", phase)
-                    if np.any(out[name + "_temperature_k"][fluid] <= 0):
-                        raise ValueError("Nonpositive phase temperature")
+            yield from velocity(1, "")
+            if info["energy"]:
+                temp = read("SV_T", all_cells=True)
+                if np.any(temp <= 0):
+                    raise ValueError("Nonpositive absolute temperature")
+                yield "temperature_k", temp
+                del temp
+        if not mp:
+            return
+        for name in ("liquid", "vapor"):
+            phase = mp[name + "_id"]
+            yield name + "_fraction", read("SV_VOF", phase)
+            density = read("SV_DENSITY", phase)
+            if np.any(density <= 0, where=fluid):
+                raise ValueError("Nonpositive phase density")
+            yield name + "_density_kg_m3", density
+            del density
             if eulerian:
-                sat = read("SV_SAT_TEMPERATURE", optional=True)
-                if sat is not None and np.all(sat[fluid] > 0):
-                    out["saturation_temperature_k"] = sat
-            for key, var, phase in [
-                ("prior_vapor_fraction", "SV_VOF_M1", mp["vapor_id"]),
-                ("mass_transfer_raw", "SV_MASS_TRANSFER", 1),
-                ("mixture_density_kg_m3", "SV_DENSITY", 1),
-            ]:
-                v = read(var, phase, optional=True)
-                if v is not None:
-                    out[key] = v
-    return fluid, out
+                yield from velocity(phase, "_" + name)
+                temp = read("SV_T", phase)
+                if np.any(temp <= 0, where=fluid):
+                    raise ValueError("Nonpositive phase temperature")
+                yield name + "_temperature_k", temp
+                del temp
+        if eulerian:
+            sat = read("SV_SAT_TEMPERATURE", optional=True)
+            if sat is not None and np.all(sat > 0, where=fluid):
+                yield "saturation_temperature_k", sat
+            elif align_optional:
+                yield "saturation_temperature_k", None
+            del sat
+        for key, var, phase in [
+            ("prior_vapor_fraction", "SV_VOF_M1", mp["vapor_id"]),
+            ("mass_transfer_raw", "SV_MASS_TRANSFER", 1),
+            ("mixture_density_kg_m3", "SV_DENSITY", 1),
+        ]:
+            v = read(var, phase, optional=True)
+            if v is not None or align_optional:
+                yield key, v
+            del v
+
+
+def fields(case_path: Path, data_path: Path, info: dict):
+    """Materialize fields only for callers that need multiple quantities at once."""
+    fluid = _fluid_mask(case_path, info)
+    return fluid, dict(_field_items(data_path, info, fluid))
+
+
+def paired_fields(first, second, info, *, allow_missing_optional=False):
+    """For identity-checked file pairs, bound memory independently of the total field count."""
+    fluid = _fluid_mask(first[0], info)
+    if not np.array_equal(fluid, _fluid_mask(second[0], info)):
+        raise ValueError("Reopened fluid cell coverage changed")
+
+    def pairs():
+        with (
+            closing(_field_items(first[1], info, fluid, align_optional=True)) as left,
+            closing(_field_items(second[1], info, fluid, align_optional=True)) as right,
+        ):
+            for a, b in zip_longest(left, right):
+                if a is None or b is None or a[0] != b[0]:
+                    raise ValueError("Reopened field inventory changed")
+                if a[1] is None and b[1] is None:
+                    continue
+                if not allow_missing_optional and (a[1] is None or b[1] is None):
+                    raise ValueError("Reopened field inventory changed")
+                yield a[0], a[1], b[1]
+                del a, b
+
+    return fluid, pairs()
 
 
 _WALL_RATES = {
@@ -218,7 +304,7 @@ def _wall_window(group, start, end, count):
             return None
         while start < min(hi, end):
             stop = min(start + 65536, hi, end)
-            a = ds[start-lo:stop-lo]
+            a = ds[start - lo : stop - lo]
             if not np.isfinite(a).all():
                 raise ValueError("Nonfinite wall heat contribution")
             values.append(float(np.sum(a, dtype=np.float64)))
@@ -272,10 +358,10 @@ def rpi_walls(case_path, data_path, info, native):
 
 
 def _limits(data):
-    active = data[np.isfinite(data)]
-    if not len(active) or np.isinf(data).any():
+    count = int(np.count_nonzero(np.isfinite(data)))
+    if not count or np.isinf(data).any():
         raise ValueError("Nonfinite field")
-    return {"min": float(np.min(active)), "max": float(np.max(active)), "cells": len(active)}
+    return {"min": float(np.nanmin(data)), "max": float(np.nanmax(data)), "cells": count}
 
 
 def phase_audit(info, fluid, values, measure):
@@ -286,7 +372,11 @@ def phase_audit(info, fluid, values, measure):
     if not np.isfinite(liquid).all() or not np.isfinite(vapor).all() or not len(liquid):
         raise ValueError("Incomplete phase fractions")
     closure = float(np.max(np.abs(liquid + vapor - 1)))
-    if closure > 1e-6 or min(liquid.min(), vapor.min()) < -1e-7 or max(liquid.max(), vapor.max()) > 1.0000001:
+    if (
+        closure > 1e-6
+        or min(liquid.min(), vapor.min()) < -1e-7
+        or max(liquid.max(), vapor.max()) > 1.0000001
+    ):
         raise ValueError("Invalid vapor/liquid fraction closure or bounds")
     vol = measure[fluid]
     mean = float(np.average(vapor, weights=vol))
@@ -317,8 +407,22 @@ def phase_audit(info, fluid, values, measure):
 
 
 def audit(case_path, data_path, info, *, measure=None):
-    fluid, values = fields(case_path, data_path, info)
-    result = {"ranges": {k: _limits(v) for k, v in values.items()}, "fluid_cells": int(fluid.sum())}
+    fluid = _fluid_mask(case_path, info)
+    ranges, values = {}, {}
+    inventory = {
+        "liquid_fraction",
+        "vapor_fraction",
+        "liquid_density_kg_m3",
+        "vapor_density_kg_m3",
+        "prior_vapor_fraction",
+        "mixture_density_kg_m3",
+    }
+    for key, v in _field_items(data_path, info, fluid):
+        ranges[key] = _limits(v)
+        if key in inventory:
+            values[key] = v
+        del v
+    result = {"ranges": ranges, "fluid_cells": int(fluid.sum())}
     if info["phases"]:
         if measure is None:
             measure = measures(case_path, info)
@@ -333,17 +437,24 @@ def compare(source, readback, info):
 
 def compare_pairs(first, second, info):
     """Check ordered CFF fields after validating the mesh and zone identities."""
-    _, left = fields(first.with_suffix(".cas.h5"), first.with_suffix(".dat.h5"), info)
-    _, right = fields(second.with_suffix(".cas.h5"), second.with_suffix(".dat.h5"), info)
-    if left.keys() != right.keys():
-        raise ValueError("Reopened field inventory changed")
+
+    def paths(prefix):
+        return prefix.with_suffix(".cas.h5"), prefix.with_suffix(".dat.h5")
+
+    _, pairs = paired_fields(paths(first), paths(second), info)
     errors = {}
-    for k in left:
-        # Keep the maximum signed-source difference as separate review
-        # evidence. Every transported field remains a strict pointwise check.
-        if k != "mass_transfer_raw" and not np.allclose(
-            left[k], right[k], rtol=1e-10, atol=1e-10, equal_nan=True
-        ):
-            raise ValueError(f"Reopened field disagrees: {k}")
-        errors[k] = float(np.nanmax(np.abs(left[k] - right[k])))
+    with closing(pairs):
+        for k, left, right in pairs:
+            maximum = 0.0
+            # Preserve the original pointwise tests and independent source review.
+            for start in range(0, len(left), 65536):
+                x, y = left[start : start + 65536], right[start : start + 65536]
+                if k != "mass_transfer_raw" and not np.allclose(
+                    x, y, rtol=1e-10, atol=1e-10, equal_nan=True
+                ):
+                    raise ValueError(f"Reopened field disagrees: {k}")
+                maximum = max(maximum, float(np.nanmax(np.abs(x - y), initial=0.0)))
+                del x, y
+            errors[k] = maximum
+            del left, right
     return errors

@@ -90,7 +90,12 @@ def _safe(group, key):
 
 def _text(group, key) -> str:
     v = _safe(group, key)
-    if not isinstance(v, h5py.Dataset) or v.shape != (1,) or v.dtype.kind != "S" or v.dtype.itemsize > _LIMIT:
+    if (
+        not isinstance(v, h5py.Dataset)
+        or v.shape != (1,)
+        or v.dtype.kind != "S"
+        or v.dtype.itemsize > _LIMIT
+    ):
         raise ValueError(f"Invalid CFF string: {key}")
     return bytes(v[0]).decode("latin1")
 
@@ -113,13 +118,18 @@ def blocks(dataset):
         yield dataset[i : i + count]
 
 
-def _geometry(mesh) -> tuple[dict, str]:
+def _counts(mesh) -> dict:
     counts = {k: _single(mesh.attrs, k) for k in ("dimension", "cellCount", "nodeCount", "faceCount")}
     if counts["dimension"] not in (2, 3) or min(counts.values()) <= 0:
         raise ValueError("Unsupported dimension or empty mesh")
     for path in ("nodes/coords", "cells/zoneTopology", "faces/c0", "faces/nodes", "faces/zoneTopology"):
         if not len(_safe(mesh, path)):
             raise ValueError(f"Empty CFF mesh entry: {path}")
+    return counts
+
+
+def _geometry(mesh) -> tuple[dict, str]:
+    counts = _counts(mesh)
     h = sha256(canonical(counts))
     visited = set()
 
@@ -229,19 +239,22 @@ def _origin(f):
     return "V" + m[1] + m[2], int(m[3])
 
 
-def _cff(path):
+def _cff(path, *, metadata_only=False):
     with h5py.File(path, "r") as f:
         version = _origin(f)
         if set(_safe(f, "meshes")) != {"1"}:
             raise ValueError("Only one CFF mesh is supported")
-        counts, geometry = _geometry(_safe(f, "meshes/1"))
+        mesh = _safe(f, "meshes/1")
+        counts, geometry = (_counts(mesh), None) if metadata_only else _geometry(mesh)
         text = [_text(f, "settings/" + key + " Variables") for key in ("Rampant", "Thread", "Domain")]
         return counts, geometry, *text, version
 
 
-def case_info(path: Path, *, clock_details=False) -> dict:
+def case_info(path: Path, *, clock_details=False, metadata_only=False) -> dict:
     path, ext = source_path(path, "cas")
-    counts, geometry, raw, threads, domain, version = (_cff if ext == ".cas.h5" else _legacy)(path)
+    counts, geometry, raw, threads, domain, version = (
+        _cff(path, metadata_only=metadata_only) if ext == ".cas.h5" else _legacy(path)
+    )
     values = _settings(raw, clock_details=clock_details)
     cfg = values.get("case-config", "")
     flags = dict(re.findall(r"\(([\w/-]+\?) \. (#[tf])\)", cfg))
@@ -308,7 +321,7 @@ def case_info(path: Path, *, clock_details=False) -> dict:
         r"\((?:hyb-init|rp-unsteady|rp-dual-time|rp-structure-time)\? \. (?:#[tf]|[012])\)", "", cfg
     )
     info = {
-        "format": "cff" if geometry else "legacy",
+        "format": "cff" if ext == ".cas.h5" else "legacy",
         **counts,
         "geometry_sha256": geometry,
         "boundary_sha256": sha256(normalized.encode("latin1")).hexdigest(),
@@ -444,10 +457,10 @@ def data_info(path: Path, info: dict, *, clock_details=False) -> dict:
 
 def _verify_pair_inventory(case, data, info):
     """Cross-check fluid cell ID coverage, including isothermal restarts."""
-    from .fields import _zone_mask
+    from .fields import fluid_ranges
 
     with h5py.File(case, "r") as cf, h5py.File(data, "r") as df:
-        active = _zone_mask(_safe(cf, "meshes/1"), info)
+        active = fluid_ranges(_safe(cf, "meshes/1"), info)
         phase = info["phases"]
         paths = [(1, "SV_P")]
         eulerian = phase and phase["mechanism"] == "eulerian-boiling"
@@ -463,18 +476,65 @@ def _verify_pair_inventory(case, data, info):
             paths.extend((1, k) for k in ("SV_U", "SV_V", "SV_W")[: info["dimension"]])
             if info["energy"]:
                 paths.append((1, "SV_T"))
-        seen = np.zeros(active.shape, dtype=bool)
         for phase_id, field in paths:
-            seen.fill(False)
             group = _safe(df, f"results/1/phase-{phase_id}/cells/{field}")
+            spans = []
             for k in group:
                 ds = _safe(group, k)
                 lo, hi = _single(ds.attrs, "minId") - 1, _single(ds.attrs, "maxId")
-                if not 0 <= lo < hi <= len(active) or ds.shape != (hi - lo,) or seen[lo:hi].any():
+                if (
+                    not isinstance(ds, h5py.Dataset)
+                    or not 0 <= lo < hi <= info["cellCount"]
+                    or ds.shape != (hi - lo,)
+                    or ds.dtype.kind not in "iuf"
+                ):
                     raise ValueError(f"Incompatible Data cell ID span for {field}")
-                seen[lo:hi] = True
-            if not seen[active].all():
-                raise ValueError(f"Missing fluid cells in Data field {field}")
+                spans.append((lo, hi))
+            _cover(active, spans, field)
+
+
+def _cover(active, spans, field):
+    """Require the union of non-overlapping Data spans to cover every fluid interval."""
+    merged = []
+    for lo, hi in sorted(spans):
+        if merged and lo < merged[-1][1]:
+            raise ValueError(f"Incompatible Data cell ID span for {field}")
+        if merged and lo == merged[-1][1]:
+            merged[-1] = (merged[-1][0], hi)
+        else:
+            merged.append((lo, hi))
+    pos = 0
+    for lo, hi in active:
+        while pos < len(merged) and merged[pos][1] <= lo:
+            pos += 1
+        if pos == len(merged) or merged[pos][0] > lo or merged[pos][1] < hi:
+            raise ValueError(f"Missing fluid cells in Data field {field}")
+
+
+def _check_paired_data(case, ext, data, info, *, allow_renamed, clock_details):
+    data, dext = source_path(data, "dat")
+    if ext.endswith(".h5") != dext.endswith(".h5"):
+        raise ValueError("Use matching Case and Data formats")
+    restart = data_info(data, info, clock_details=clock_details)
+    if ext.endswith(".h5"):
+        _verify_pair_inventory(case, data, info)
+    ref = restart["case_reference"].lower()
+    renamed = ref not in (case.name.lower(), case.stem.lower(), case.name.lower().removesuffix(ext))
+    if renamed and not allow_renamed:
+        raise ValueError(_RENAMED)
+    return restart, renamed
+
+
+def metadata(case: Path, data: Path | None = None, *, allow_renamed=False):
+    """Fast, explicitly unsealed lookup. Never used to prepare, run or replay a solve."""
+    case, ext = source_path(case, "cas")
+    info = case_info(case, clock_details=True, metadata_only=True)
+    restart, renamed = None, False
+    if data:
+        restart, renamed = _check_paired_data(
+            case, ext, data, info, allow_renamed=allow_renamed, clock_details=True
+        )
+    return {"case": info, "restart": restart, "renamed_pair": renamed}
 
 
 def inspect(
@@ -494,16 +554,10 @@ def inspect(
     renamed = False
     if data:
         data, dext = source_path(data, "dat")
-        if ext.endswith(".h5") != dext.endswith(".h5"):
-            raise ValueError("Use matching Case and Data formats")
         dsha = signature(data, sha256_data)
-        restart = data_info(data, info, clock_details=clock_details)
-        if ext.endswith(".h5"):
-            _verify_pair_inventory(case, data, info)
-        ref = restart["case_reference"].lower()
-        renamed = ref not in (case.name.lower(), case.stem.lower(), case.name.lower().removesuffix(ext))
-        if renamed and not allow_renamed:
-            raise ValueError(_RENAMED)
+        restart, renamed = _check_paired_data(
+            case, ext, data, info, allow_renamed=allow_renamed, clock_details=clock_details
+        )
         signature(data, dsha)
         files["source" + dext] = dsha
     elif sha256_data:

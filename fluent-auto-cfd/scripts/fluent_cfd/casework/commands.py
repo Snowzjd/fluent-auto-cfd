@@ -61,7 +61,9 @@ def _numerics(cmd):
     cmd.add_argument("--mass-limit", type=float, default=1e-3)
     cmd.add_argument("--stop-on-target", action="store_true")
     cmd.add_argument("--initialize", choices=("hybrid", "standard"), help="Case only, no Data")
-    cmd.add_argument("--boiling", action="store_true", help="existing transient phase-change Case/Data pair")
+    cmd.add_argument(
+        "--boiling", action="store_true", help="existing transient phase-change Case/Data pair"
+    )
     cmd.add_argument("--max-alpha-jump", type=float, default=0.25)
     cmd.add_argument(
         "--trusted-udf-dir",
@@ -82,7 +84,57 @@ def _numerics(cmd):
 def register(actions):
     app = actions.add_parser("case", help="inspect or solve a protected existing Fluent Case")
     subs = app.add_subparsers(dest="case_action", required=True)
-    verify = subs.add_parser("verify-report", help="audit an offline report and optionally replay its source")
+    log = subs.add_parser("log", help="read a Fluent transcript without requiring an archive or a solver")
+    log.add_argument("path", type=Path)
+    scope = log.add_mutually_exclusive_group()
+    scope.add_argument("--tail-mib", type=int, help="analyze the last N MiB (default 4)")
+    scope.add_argument("--full", action="store_true", help="stream the complete snapshot")
+    log.add_argument("--output", type=Path, help="new output folder for log.json and observed CSVs")
+    log.add_argument(
+        "--plots", action="store_true", help="include residual plots for the latest continuous window"
+    )
+    probe = subs.add_parser(
+        "probe", help="look up metadata, named faces or selected surface statistics without starting Fluent"
+    )
+    _source(probe)
+    probe.add_argument(
+        "--strict", action="store_true", help="also verify complete input files and CFF geometry"
+    )
+    probe.add_argument(
+        "--list-fields", action="store_true", help="available face fields by phase and location"
+    )
+    probe.add_argument(
+        "--zone", action="append", default=[], help="exact zone name, repeat for more than one"
+    )
+    probe.add_argument(
+        "--field",
+        action="append",
+        default=[],
+        help="quantity from --list-fields, repeat to sample several together",
+    )
+    probe.add_argument("--phase", help="phase-N, liquid or vapor, as available")
+    probe.add_argument(
+        "--source", choices=("native", "c0", "c1"), help="native face or adjacent cell projection"
+    )
+    probe.add_argument("--output", type=Path, help="new folder for probe.json, implies --strict")
+    probe.add_argument(
+        "--face-csv", action="store_true", help="also write the underlying per-face rows into --output"
+    )
+    step = subs.add_parser(
+        "step-compare", help="replay and compare two transient Case archives at a common physical time"
+    )
+    step.add_argument("first", type=Path)
+    step.add_argument("second", type=Path)
+    step.add_argument("--first-sha256", help="trusted first case-manifest.json SHA-256")
+    step.add_argument("--second-sha256", help="trusted second case-manifest.json SHA-256")
+    target = step.add_mutually_exclusive_group()
+    target.add_argument("--output", type=Path, help="new directory for step-comparison.json")
+    target.add_argument(
+        "--verify", type=Path, help="recompute and verify a previously saved step-comparison.json"
+    )
+    verify = subs.add_parser(
+        "verify-report", help="audit an offline report and optionally replay its source"
+    )
     verify.add_argument("directory", type=Path)
     verify.add_argument("--report-sha256", help="trusted SHA-256 of report-manifest.json")
     verify.add_argument("--archive", type=Path, help="original Case archive to recompute all report tables")
@@ -135,6 +187,43 @@ def register(actions):
 
 def invoke(args, *, on_run=None):
     action = args.case_action
+    if action == "log":
+        from .logscan import scan
+
+        return scan(args.path, tail_mib=args.tail_mib, full=args.full, output=args.output, plots=args.plots)
+    if action == "probe":
+        from .probe import query
+
+        return query(
+            args.case,
+            args.data,
+            fields=args.field,
+            zones=args.zone,
+            list_fields=args.list_fields,
+            source=args.source,
+            phase=args.phase,
+            output=args.output,
+            face_csv=args.face_csv,
+            strict=args.strict,
+            sha256_case=args.sha256_case,
+            sha256_data=args.sha256_data,
+            allow_renamed=args.allow_renamed_pair,
+        )
+    if action == "step-compare":
+        from ..results import document
+        from . import stepcheck
+        from .storage import fresh, read_json, signature
+
+        checks = dict(expected_first=args.first_sha256, expected_second=args.second_sha256)
+        if args.verify:
+            return stepcheck.verify(args.first, args.second, read_json(args.verify), **checks)
+        result = stepcheck.compare(args.first, args.second, **checks)
+        if args.output:
+            root = fresh(args.output)
+            dest = root / "step-comparison.json"
+            document(dest, result)
+            result["saved"] = {"directory": str(root), "sha256": signature(dest)}
+        return result
     if action == "verify-report":
         from .report import verify_report
 
@@ -216,7 +305,9 @@ def invoke(args, *, on_run=None):
 
     checked = replay(args.directory, expected=args.manifest_sha256)
     if action == "resume":
-        return resume(checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf)
+        return resume(
+            checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf
+        )
     if action == "report":
         from .report import export
 

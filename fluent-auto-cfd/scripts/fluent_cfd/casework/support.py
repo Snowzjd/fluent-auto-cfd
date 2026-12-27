@@ -189,16 +189,8 @@ def status(path):
     return state
 
 
-def diagnose(path):
-    root = directory(path.resolve())
-    state = status(root)
-    name = state.get("session")
-    sections = [str(state.get("error", ""))]
-    if name and re.fullmatch(r"part-\d{4}|reopen", name) and (root / name).is_dir():
-        folder = directory(root / name)
-        sections.extend([_tail(folder / "fluent.trn"), _tail(folder / "console.log")])
-    evidence = "\n".join(sections)
-    rules = [
+def diagnostic_rules():
+    return [
         (
             "native_early_stop",
             r"native_early_stop",
@@ -265,6 +257,18 @@ def diagnose(path):
             "对照同一物理时刻的相分率、密度、质量流与域内储量，检查外加质量源。",
         ),
     ]
+
+
+def diagnose(path):
+    root = directory(path.resolve())
+    state = status(root)
+    name = state.get("session")
+    sections = [str(state.get("error", ""))]
+    if name and re.fullmatch(r"part-\d{4}|reopen", name) and (root / name).is_dir():
+        folder = directory(root / name)
+        sections.extend([_tail(folder / "fluent.trn"), _tail(folder / "console.log")])
+    evidence = "\n".join(sections)
+    rules = diagnostic_rules()
     if state.get("review"):
         evidence += "\n" + state["review"]
     findings = [
