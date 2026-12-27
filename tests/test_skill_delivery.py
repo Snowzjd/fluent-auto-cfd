@@ -24,7 +24,12 @@ def release(tmp_path_factory):
     archive = build_skill.build(destination)
     details = build_skill.install(archive, destination / "技能 路径")
     assert details["dependencies_installed"] is False
-    return archive, Path(details["installed"])
+    installed = Path(details["installed"])
+    count = sum(item.is_file() for item in installed.rglob("*"))
+    manifest = (installed / build_skill.MANIFEST).read_text(encoding="utf8")
+    assert count == len(manifest.splitlines()) + 1
+    assert details["files"] == build_skill.verify(archive)["files"] == count
+    return archive, installed
 
 
 def _isolated(cwd, script, *args):

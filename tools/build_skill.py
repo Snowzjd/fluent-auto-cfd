@@ -335,7 +335,7 @@ def _verified(archive: Path) -> tuple[dict, dict[str, bytes]]:
         "archive": str(archive),
         "checksum": str(sidecar(archive)),
         "version": version,
-        "files": len(content) + 1,
+        "files": len(content),
         "sha256": checksum.decode("utf-8").split()[0],
     }, content
 
