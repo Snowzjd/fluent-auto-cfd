@@ -81,6 +81,8 @@ def notices(folder: Path):
     for doc in (
         "existing-case.md",
         "existing-case-validation.md",
+        "observations.md",
+        "analysis.md",
         "execution.md",
         "double-pipe.md",
     ):

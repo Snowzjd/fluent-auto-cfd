@@ -2,7 +2,7 @@
 
 已有 `.cas` 或 `.cas.h5` 时请先阅读[现有算例操作手册](existing-case.md)。本页介绍以网格和配置文件为输入的原有 CHT 流程，保留其 V221 版本、适配器和验收要求。
 
-下列命令在仓库根目录的 PowerShell 使用。`$cli` 是 `fluent-auto-cfd/scripts/auto_cfd.py`，`$mesh` 为用户交付的网格，`$out` 为可信输出根目录。所有产物使用独立路径。Python 3.12 需要 psutil、Pydantic 2 和 PyYAML，版本范围见仓库 `requirements.txt`。
+下列命令在工作区的 PowerShell 使用。源码分支中 `$cli` 指向 `fluent-auto-cfd/scripts/auto_cfd.py`。独立 Skill 安装后，`$cli` 指向安装目录内的 `scripts/auto_cfd.py`，示例和依赖文件也在安装目录中。`$mesh` 为用户交付的网格，`$out` 为可信输出根目录。所有产物使用独立路径。Python 3.12 需要 psutil、Pydantic 2 和 PyYAML，版本范围见仓库 `requirements.txt`。
 
 ## 先核对输入
 

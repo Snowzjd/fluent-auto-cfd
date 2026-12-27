@@ -303,7 +303,7 @@ def test_retry_before_admitting_an_underresolved_step():
 
 
 def test_cpu_deltas_use_process_creation_time(tmp_path, monkeypatch):
-    monkeypatch.setattr(support.psutil, "cpu_count", lambda: 4)
+    monkeypatch.setattr("psutil.cpu_count", lambda: 4)
 
     def sample(t, key, a, b):
         return json.dumps(

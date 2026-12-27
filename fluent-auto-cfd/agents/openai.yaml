@@ -1,4 +1,4 @@
 interface:
-  display_name: "Fluent 自动仿真与智能分析"
-  short_description: "续算 Fluent Case，检查流动沸腾、共轭传热、收敛与守恒，生成图表"
-  default_prompt: "请用 $fluent-auto-cfd 离线核对现有 Case/Data、网格或计算归档，说明适用范围、求解设置和验证证据。"
+  display_name: "Fluent 自动计算与复核"
+  short_description: "诊断 Fluent 日志，读取命名面数据，保护原始边界续算并复核稳态与瞬态结果"
+  default_prompt: "请用 $fluent-auto-cfd 从我提供的日志、Case/Data 或网格开始，先做最小必要的离线检查，说明可验证的结论和下一步。"

@@ -4,13 +4,17 @@
     python -B tools/build_skill.py --verify dist/fluent-auto-cfd-<VERSION>.zip
 
 --source accepts a source tree without Git metadata or the extracted Skill directory.
-An explicit destination is required. This command never installs or starts Fluent.
+    python -B tools/build_skill.py --install dist/fluent-auto-cfd-<VERSION>.zip --skills-dir PROJECT/.agents/skills
+
+An explicit destination is required. Install uses a fresh Skill directory only.
+This command never installs dependencies or starts Fluent.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import posixpath
 import re
@@ -81,6 +85,14 @@ REQUIRED = (
     | {
         "scripts/auto_cfd.py",
         "scripts/auto_cfd_case.py",
+        "scripts/check_env.py",
+        "scripts/fluent_cfd/casework/probe.py",
+        "scripts/fluent_cfd/casework/logscan.py",
+        "scripts/fluent_cfd/casework/surfaces.py",
+        "scripts/fluent_cfd/casework/stepcheck.py",
+        "scripts/fluent_cfd/casework/phase_audit.py",
+        "scripts/fluent_cfd/casework/lee_audit.py",
+        "references/observations.md",
         "scripts/fluent_cfd/__init__.py",
         "scripts/fluent_cfd/config/loader.py",
         "scripts/fluent_cfd/casework/commands.py",
@@ -284,17 +296,18 @@ def sidecar(path: Path) -> Path:
     return path.with_name(path.name + ".sha256")
 
 
-def verify(archive: Path) -> dict:
+def _verified(archive: Path) -> tuple[dict, dict[str, bytes]]:
     """Check the outer checksum, file inventory, types and payload hashes without unpacking."""
     archive = Path(archive)
     _regular(archive, limit=MAX_CONTENT + MAX_FILE)
     _regular(sidecar(archive))
-    checksum = _checksum(archive)
+    raw = archive.read_bytes()
+    checksum = f"{hashlib.sha256(raw).hexdigest()}  {archive.name}\n".encode()
     if sidecar(archive).read_bytes() != checksum:
         raise ValueError("ZIP SHA-256 mismatch")
     content = {}
     total = 0
-    with zipfile.ZipFile(archive) as bundle:
+    with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
         if len(bundle.infolist()) > MAX_FILES:
             raise ValueError("Too many ZIP entries")
         for item in bundle.infolist():
@@ -317,13 +330,49 @@ def verify(archive: Path) -> dict:
     if saved != _manifest(content):
         raise ValueError("Skill SHA-256 manifest mismatch")
     version = _validate(content)
+    content[MANIFEST] = saved
     return {
         "archive": str(archive),
         "checksum": str(sidecar(archive)),
         "version": version,
         "files": len(content) + 1,
         "sha256": checksum.decode("utf-8").split()[0],
-    }
+    }, content
+
+
+def verify(archive: Path) -> dict:
+    """Verify and report an archive without writing to disk."""
+    return _verified(archive)[0]
+
+
+def install(archive: Path, skills_dir: Path) -> dict:
+    """Stage verified regular files next to a new Skill directory and publish once."""
+    details, content = _verified(archive)
+    root = Path(skills_dir).absolute()
+    root.mkdir(parents=True, exist_ok=True)
+    _regular(root, directory=True)
+    target = root / NAME
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(
+            f"Skill already exists. Choose a new project or move the old copy first: {target}"
+        )
+    # The snapshot checked above is the only source of extracted bytes.
+    with tempfile.TemporaryDirectory(dir=root, prefix=".install-") as tmp:
+        stage = Path(tmp) / NAME
+        stage.mkdir()
+        for name, payload in content.items():
+            entry = stage / name
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            with entry.open("xb") as out:
+                out.write(payload)
+        if collect(stage) != {k: v for k, v in content.items() if k != MANIFEST}:
+            raise ValueError("Staged Skill validation failed")
+        if (stage / MANIFEST).read_bytes() != content[MANIFEST]:
+            raise ValueError("Staged Skill manifest changed")
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"Skill already exists: {target}")
+        stage.rename(target)
+    return {**details, "installed": str(target), "dependencies_installed": False}
 
 
 def build(out_dir: Path, *, source: Path = ROOT) -> Path:
@@ -368,17 +417,30 @@ def main(argv=None) -> int:
         metavar="ZIP",
         help="Verify ZIP plus adjacent .zip.sha256",
     )
+    actions.add_argument(
+        "--install",
+        type=Path,
+        metavar="ZIP",
+        help="Verify and install the Skill into a new folder in --skills-dir",
+    )
+    cli.add_argument("--skills-dir", type=Path, help="Destination parent for --install")
     cli.add_argument(
         "--source",
         type=Path,
         help="Source root for --out-dir (default: repository root)",
     )
     args = cli.parse_args(argv)
-    if args.verify and args.source:
+    if bool(args.install) != bool(args.skills_dir):
+        cli.error("Pass --install ZIP and --skills-dir DIRECTORY together")
+    if not args.out_dir and args.source:
         cli.error("--source is only valid with --out-dir")
     try:
-        archive = args.verify or build(args.out_dir, source=args.source or ROOT)
-        print(json.dumps(verify(archive), sort_keys=True))
+        if args.install:
+            result = install(args.install, args.skills_dir)
+        else:
+            archive = args.verify or build(args.out_dir, source=args.source or ROOT)
+            result = verify(archive)
+        print(json.dumps(result, sort_keys=True))
         return 0
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         print(f"Skill package error: {exc}", file=sys.stderr)

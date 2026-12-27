@@ -1,6 +1,6 @@
 # Fluent Auto CFD
 
-Local 0.2.2 branch · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
+Local 0.3.0 branch · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
 
 Run Fluent from a Windows command line, a script or an optional [Codex Skill](fluent-auto-cfd/SKILL.md). The workflow runs independently of the desktop application and requires no AI service. Choose a trusted existing Case with optional restart Data, or use the original three-domain conjugate heat transfer (CHT) mesh workflow. Native runs require your own input, Fluent installation and Solver license.
 
@@ -32,35 +32,27 @@ python -B $cli discover
 
 ### Optional Skill
 
-For the new local branch, keep this checkout and point your automation at `fluent-auto-cfd/scripts/auto_cfd.py`. The Skill instructions live in `fluent-auto-cfd/SKILL.md`. The following historical installation instructions apply only to v0.1.0. That public ZIP predates the `case` commands.
-
-<details>
-<summary>Install the v0.1.0 Skill for the original CHT workflow</summary>
-
-Download the [Skill ZIP](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip) and its [checksum](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.1.0/fluent-auto-cfd-v0.1.0.zip.sha256) to the same directory. From that directory, use the Python environment available to Codex.
+The [Skill](fluent-auto-cfd/SKILL.md) can run from this checkout or a self-contained release ZIP. For a source build, run the commands below from the repository root. Skip the build step when the ZIP, its adjacent checksum and `build_skill.py` are already available. Use a trusted package and choose a new installation directory in your own project.
 
 ```powershell
-$zip = 'fluent-auto-cfd-v0.1.0.zip'
-$expected = ((Get-Content "$zip.sha256" -Raw) -split '\s+')[0]
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
-$homeDir = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$skills = Join-Path $homeDir 'skills'
+python -B tools/build_skill.py --out-dir dist
+$zip = '.\dist\fluent-auto-cfd-0.3.0.zip'
+$skills = Join-Path (Get-Location) '.agents\skills'
+python -B tools/build_skill.py --install $zip --skills-dir $skills
+if ($LASTEXITCODE) { throw 'Installation failed' }
 $skill = Join-Path $skills 'fluent-auto-cfd'
-if (Test-Path $skill) { throw 'Review the existing installation before upgrading.' }
-Expand-Archive -LiteralPath $zip -DestinationPath $skills
-python -m pip install -r "$skill/requirements.txt"
-python -B "$skill/scripts/auto_cfd.py" config validate "$skill/examples/double_pipe_cht.yaml" --require-v221
+python -B "$skill/scripts/check_env.py" case
 ```
 
-Start a new Codex session and ask `$fluent-auto-cfd` to validate your configuration offline. The release ZIP contains a single Skill folder. The GitHub source archive includes the tests and additional analysis scripts. In the installed folder, use `scripts/auto_cfd.py` and `examples/` directly.
+The installer checks the outer SHA-256, package paths, internal digest list and required files. It never overwrites an existing Skill or installs dependencies. Use Python 3.12 in a separate virtual environment and install only the requirements you need. `requirements.txt` covers the original mesh workflow. `requirements-case.txt` adds CFF and plotting. `requirements-post.txt` covers the extended mesh postprocessor. For an offline host, prepare matching wheels in advance.
 
-</details>
+Open a new session in the target project and ask `$fluent-auto-cfd` to check your files offline. For direct CLI use, set `$cli` to `"$skill/scripts/auto_cfd.py"`. The [offline guide](fluent-auto-cfd/references/observations.md) covers logs, face zones and transient comparisons.
 
 ## 使用说明
 
 ### 从已有 Case 开始
 
-本地 0.2.2 分支可在新电脑单独安装和使用。新增的 `case phase-audit` 可离线核对三维 VOF/Lee 算例的出口双向流量与传质率，详见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
+本地 0.3.0 分支提供独立 Skill 和可选的 Windows 控制台。仅查日志、面数据或步长差异可直接看[离线查询与排错](fluent-auto-cfd/references/observations.md)。续算、自动调时和按模型选择的核查见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
 
 ```powershell
 $cli = 'fluent-auto-cfd/scripts/auto_cfd.py'

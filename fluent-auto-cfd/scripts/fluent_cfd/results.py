@@ -9,7 +9,12 @@ from pathlib import Path
 import re
 import uuid
 
-from .runtime import run_fluent
+
+def run_fluent(*args, **kwargs):
+    """Load the native supervisor only for a solver invocation."""
+    from .runtime import run_fluent as launch
+
+    return launch(*args, **kwargs)
 
 
 def digest(path: Path) -> str:

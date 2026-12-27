@@ -9,9 +9,23 @@ $cli = '.\AutoCFD.exe'
 & $cli case --help
 ```
 
-## 用随附练习包试一次
+## 查询已有文件
 
-先将练习压缩包解开，把下面的 `D:\CFD\Practice` 改成自己的目录。输入必须来自可信来源。哈希用于检查后续变化，不能证明来源可信。计算、计划、报告均使用新的目录。
+以下命令无需样例和求解器。将路径替换成自己的文件，先查看面、相和可用字段，再选取实际存在的名称。
+
+```powershell
+& $cli case log .\run.trn
+$pair = @('--case', '.\model.cas.h5', '--data', '.\model.dat.h5')
+& $cli case probe @pair --list-fields
+& $cli case probe @pair --zone $zone --field $field --output .\new-probe --face-wide
+& $cli case step-compare .\run-a .\run-b --output .\new-comparison
+```
+
+`case log` 默认查末尾 4 MiB。可加 `--full --output .\new-log --plots` 查看全程表格与最近的残差曲线。`case probe` 默认快速查询，加 `--strict` 或写入结果时完整核对输入。`case step-compare` 只接受两份受管瞬态归档。具体判读见[离线查询与排错](fluent-auto-cfd/references/observations.md)。
+
+## 有练习包时的示例
+
+如果另有练习包，先将练习压缩包解开，把下面的 `D:\CFD\Practice` 改成自己的目录。输入必须来自可信来源。哈希用于检查后续变化，不能证明来源可信。计算、计划、报告均使用新的目录。
 
 ```powershell
 $sample = 'D:\CFD\Practice\02-transient'

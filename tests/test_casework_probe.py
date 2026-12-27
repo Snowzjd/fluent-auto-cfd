@@ -93,6 +93,57 @@ def test_cli_probe_distinguishes_lookup_and_evidence(tmp_path, capsys):
     assert "SHA-256" in json.loads(capsys.readouterr().err)["error"]
 
 
+def test_wide_rows_preserve_field_order_face_ids_and_units_across_blocks(tmp_path, monkeypatch):
+    monkeypatch.setattr(surfaces, "_MAX_FACES", 1)
+    case, data = pair(tmp_path)
+    target = tmp_path / "wide"
+    report = probe.query(
+        case,
+        data,
+        zones=["walls", "outlet"],
+        fields=["mass_flow", "pressure"],
+        face_wide=True,
+        output=target,
+    )
+    assert report["face_values_layout"] == "wide"
+    assert report["face_values_sha256"] == signature(target / "face-values.csv")
+    assert report["face_summary_sha256"] == signature(target / "face-summary.csv")
+    with (target / "face-values.csv").open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert list(rows[0])[-2:] == ["mass_flow", "pressure"]
+    assert [(x["zone"], int(x["face_id"]), float(x["pressure"])) for x in rows] == [
+        ("walls", 3, 2.0),
+        ("walls", 4, 3.0),
+        ("outlet", 2, -4.0),
+    ]
+    assert float(rows[-1]["mass_flow"]) == -0.125
+    assert rows[-1]["z_m"] == "" and rows[-1]["area_m2"] == ""
+    assert rows[0]["phase"] == "phase-1" and rows[0]["source"] == "native"
+    with (target / "face-summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        stats = list(csv.DictReader(stream))
+    assert len(stats) == 4 and float(stats[1]["length_weighted_mean"]) == 2.5
+    assert stats[1]["mass_weighted_mean"] == "" and stats[1]["unit"] == "Pa"
+    assert float(stats[-1]["mass_weighted_mean"]) == -4.0
+    assert stats[-1]["flow_direction"] == "inward_positive" and stats[-1]["flow_negative_count"] == "1"
+
+
+def test_summary_does_not_require_expensive_per_face_export(tmp_path):
+    c, d = pair(tmp_path)
+    out = tmp_path / "summary"
+    probe.query(c, d, zones=["inlet"], fields=["pressure"], output=out)
+    assert {f.name for f in out.iterdir()} == {"probe.json", "face-summary.csv"}
+    with pytest.raises(ValueError, match="Choose"):
+        probe.query(c, d, face_wide=True, face_csv=True)
+    with pytest.raises(ValueError, match="--output"):
+        probe.query(c, d, zones=["inlet"], fields=["pressure"], face_wide=True)
+
+
+@pytest.mark.parametrize("unsafe", ["=1+2", " -12", "\tname", "＠foo", "+3", "@sum", "\ruser"])
+def test_spreadsheet_zone_is_escaped_without_modifying_normal_names(unsafe):
+    assert probe._label(unsafe) == "'" + unsafe
+    assert probe._label("管侧 2-D") == "管侧 2-D"
+
+
 def test_lookup_skips_mesh_payload_and_cell_fields_but_full_guard_does_not(tmp_path, monkeypatch):
     c, d = pair(tmp_path)
 
@@ -140,17 +191,63 @@ def test_missing_or_ambiguous_request_is_not_fabricated(tmp_path, options):
 
 def test_sample_interruption_has_no_accepted_csv(tmp_path, monkeypatch):
     c, d = pair(tmp_path)
-    current = surfaces.sample_many
+    current = surfaces.sample_zones
 
     def fail(*args, **kwargs):
         current(*args, **kwargs)
         raise ValueError("rejected after reading")
 
-    monkeypatch.setattr(surfaces, "sample_many", fail)
+    monkeypatch.setattr(surfaces, "sample_zones", fail)
     out = tmp_path / "report"
     with pytest.raises(ValueError, match="rejected after reading"):
         probe.query(c, d, fields=["pressure"], zones=["outlet"], face_csv=True, output=out)
     assert not list(out.iterdir())
+
+
+def test_multi_zone_queries_open_each_hdf_pair_once_and_reuse_checked_connectivity(tmp_path, monkeypatch):
+    c, d = pair(tmp_path)
+    visits = []
+    for name in ("_Reader", "_geometry_index", "_offset"):
+        fn = getattr(surfaces, name)
+
+        def observe(*args, call=fn, label=name, **kwargs):
+            visits.append(label)
+            return call(*args, **kwargs)
+
+        monkeypatch.setattr(surfaces, name, observe)
+    result = probe.query(c, d, zones=["inlet", "outlet", "walls"], fields=["pressure", "mass_flow"])
+    assert [s["sample"] for s in result["samples"]] == list(range(1, 7))
+    assert visits == ["_Reader", "_geometry_index", "_offset"]
+
+
+def test_catalog_filters_before_field_checks_and_preserves_actual_units(tmp_path, monkeypatch):
+    c, d = pair(tmp_path)
+    checked = []
+    base = surfaces._Reader.status
+
+    def trace(self, zone, *args):
+        checked.append(zone.name)
+        return base(self, zone, *args)
+
+    monkeypatch.setattr(surfaces._Reader, "status", trace)
+    result = probe.query(c, d, zones=["outlet"], list_fields=True)
+    assert set(checked) == {"outlet"}
+    assert result["face_fields"]["units"]["pressure"] == "Pa"
+
+
+def test_zone_preflight_limits_total_records_and_validates_all_zones_before_callbacks(
+    tmp_path, monkeypatch
+):
+    c, d = pair(tmp_path)
+    info = caseio.metadata(c, d)["case"]
+    for bad in ([], "inlet", ["inlet", "inlet"], ["inlet", "unknown"]):
+        with pytest.raises(ValueError):
+            surfaces.sample_zones(c, d, info, bad, ["pressure"], on_rows=lambda *a: pytest.fail())
+    monkeypatch.setattr(surfaces, "_MAX_ROWS", 2)
+    with pytest.raises(ValueError, match="Per-face JSON"):
+        surfaces.sample_zones(c, d, info, ["inlet", "walls"], ["pressure"], include_values=True)
+    groups = surfaces.sample_zones(c, d, info, ["walls", "inlet"], ["pressure"])
+    assert groups["inlet"]["pressure"] == surfaces.sample(c, d, info, "inlet", "pressure")
 
 
 def test_explicit_pairing_and_consistent_input_stamps(tmp_path, monkeypatch):

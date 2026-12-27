@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from auto_cfd import dispatch
 from fluent_cfd.casework import commands
 
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 
 
 def parser():

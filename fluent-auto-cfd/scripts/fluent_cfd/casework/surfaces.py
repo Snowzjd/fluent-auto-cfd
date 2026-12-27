@@ -23,7 +23,7 @@ import numpy as np
 
 from .caseio import _OPEN, _origin, _safe, _settings, _single, _text, source_path
 
-__all__ = ["discover", "sample", "sample_many"]
+__all__ = ["discover", "sample", "sample_many", "sample_zones"]
 
 # (CFF scalar, SI unit). A vector magnitude is only assembled from the same
 # source and phase. There is deliberately no fallback to the mixture field.
@@ -177,9 +177,7 @@ def _topology(mesh, kind, size, records):
     zones = {}
     c0 = column("c0") if kind == "faces" and "c0" in group else [0] * n
     c1 = column("c1") if kind == "faces" and "c1" in group else [0] * n
-    for i, (k, first, last) in enumerate(
-        zip(column("id"), column("minId"), column("maxId"), strict=True)
-    ):
+    for i, (k, first, last) in enumerate(zip(column("id"), column("minId"), column("maxId"), strict=True)):
         if k not in records or k in zones or not 1 <= first <= last <= size:
             raise ValueError("Invalid CFF zone identity or index range")
         name, role = records[k]
@@ -262,13 +260,7 @@ class _Reader:
             ):
                 raise ValueError(f"Inconsistent C1 coverage for {z.name}")
             self.side[z.name] = "internal" if status == "complete" else "boundary"
-            if (
-                z.c0
-                and z.c0 not in self.cells
-                or status == "complete"
-                and z.c1
-                and z.c1 not in self.cells
-            ):
+            if z.c0 and z.c0 not in self.cells or status == "complete" and z.c1 and z.c1 not in self.cells:
                 raise ValueError("Unknown owner cell zone")
         base = _group(df, "results/1")
         self.phases = {}
@@ -296,6 +288,8 @@ class _Reader:
                 for alias, i in zip(("liquid", "vapor"), pair, strict=True):
                     self.aliases[alias] = f"phase-{i}"
         self.bands = {}
+        self.geometry_index = None
+        self.offsets = {}
 
     def field(self, phase, source, code):
         loc = "faces" if source == "native" else "cells"
@@ -399,7 +393,7 @@ def _sources(reader, zone):
     return ("native", "c0", "c1") if reader.side[zone.name] == "internal" else ("native", "c0")
 
 
-def discover(case, data, info):
+def discover(case, data, info, *, zones=()):
     """List zones and complete field ranges without reading any field values.
 
     Partial native ranges cannot yield a zone statistic. A partially covered
@@ -421,7 +415,12 @@ def discover(case, data, info):
             result["notes"].append(
                 "Only line-length weighting is available; mass and heat rates are withheld."
             )
+        selected = set(zones)
+        if selected.difference(reader.zones):
+            raise ValueError("A requested zone is not a face zone")
         for zone in reader.zones.values():
+            if selected and zone.name not in selected:
+                continue
             fields, partial = {}, {}
             for phase in reader.phases:
                 fields[phase] = {}
@@ -490,8 +489,8 @@ def _moments(points, counts, dim):
     return centers, weights
 
 
-def _geometry(reader, zone):
-    """Yield only faces in this zone, resolving split face/coordinate sections."""
+def _geometry_index(reader):
+    """Index split face and coordinate sections once per open pair."""
     rings = _group(reader.mesh, "faces/nodes")
     coords = _ranges(_group(reader.mesh, "nodes/coords"), reader.nnodes, dim=reader.dim, complete=True)
     parts = []
@@ -499,12 +498,22 @@ def _geometry(reader, zone):
         part = _group(rings, k)
         lo, hi = _span(part, reader.nfaces)
         parts.append((lo, hi, part))
-    for lo, hi, part in _check_order(parts, reader.nfaces, complete=True):
+    return coords, _check_order(parts, reader.nfaces, complete=True)
+
+
+def _geometry(reader, zone):
+    """Read this zone only. Adjacent zones can reuse a checked end offset."""
+    if reader.geometry_index is None:
+        reader.geometry_index = _geometry_index(reader)
+    coords, parts = reader.geometry_index
+    for lo, hi, part in parts:
         a, b = max(zone.lo, lo) - lo, min(zone.hi, hi) - lo
         if a >= b:
             continue
         sizes, nodes = _vector(part, "nnodes", hi - lo), _vector(part, "nodes")
-        pos = _offset(sizes, a, len(nodes), reader.dim)
+        pos = reader.offsets.get((lo, a))
+        if pos is None:
+            pos = _offset(sizes, a, len(nodes), reader.dim)
         while a < b:
             counts = _sizes(sizes, a, min(b, a + _MAX_FACES), reader.dim)
             if counts.sum() > _MAX_NODES:
@@ -541,6 +550,7 @@ def _geometry(reader, zone):
                     raise ValueError(f"Invalid {owner} cell IDs for this face zone")
             yield ids, c0, c1, centers, measure
             pos, a = end, a + len(counts)
+        reader.offsets[lo, a] = pos
         if a == hi - lo and pos != len(nodes):
             raise ValueError("Inconsistent CFF face-node length")
 
@@ -688,19 +698,25 @@ def _notes(reader, zone, key, source, available):
     return notes
 
 
-def _face_rows(ids, c0, c1, centers, measure, measure_key, values):
+def _face_rows(ids, c0, c1, centers, measure, measure_key, values, *, keys=None):
+    """Share one geometry record across all columns of a wide export."""
+    columns = None if keys is None else tuple(values[key] for key in keys)
     for i, face in enumerate(ids):
-        yield {
+        row = {
             "face_id": int(face) + 1,
             "c0_cell_id": int(c0[i]) + 1,
             "c1_cell_id": int(c1[i]) + 1 if c1 is not None else None,
             "center_m": centers[i].tolist(),
             measure_key: float(measure[i]),
-            "value": float(values[i]),
         }
+        if columns is None:
+            row["value"] = float(values[i])
+        else:
+            row["values"] = tuple(float(column[i]) for column in columns)
+        yield row
 
 
-def _reduce(reader, zone, phase, source, keys, include_values, on_rows):
+def _reduce(reader, zone, phase, source, keys, include_values, on_rows, on_table):
     measure_key = "area_m2" if reader.dim == 3 else "length_m"
     available = reader.status(zone, phase, "native", "mass_flow") == "complete"
     common = _Sums()
@@ -732,6 +748,14 @@ def _reduce(reader, zone, phase, source, keys, include_values, on_rows):
                 rows[key].extend(_face_rows(ids, c0, c1, centers, measure, measure_key, v))
             if on_rows is not None:
                 on_rows(key, _face_rows(ids, c0, c1, centers, measure, measure_key, v))
+        if on_table is not None:
+            on_table(
+                zone.id,
+                zone.name,
+                phase,
+                source,
+                _face_rows(ids, c0, c1, centers, measure, measure_key, values, keys=keys),
+            )
     total = common.total("measure")
     flow = _flow(reader, zone, common, total) if available else None
     result = {}
@@ -765,6 +789,7 @@ def sample_many(
     source="native",
     include_values=False,
     on_rows=None,
+    on_table=None,
 ):
     """Return {field: sample} for a single zone, reusing geometry and vectors.
 
@@ -773,8 +798,51 @@ def sample_many(
     Explicit per-face JSON output is limited to 500,000 records across keys.
     on_rows(field, rows) receives a single-pass iterator for each block. When
     include_values=False the callback has no JSON row limit or retained rows.
-    Consume immediately and commit any output only after this call succeeds.
+    on_table(zone_id, name, phase, source, rows) yields a tuple of values in request
+    order for each face. Consume immediately and commit only after sampling succeeds.
     """
+    if on_rows is not None and not callable(on_rows):
+        raise ValueError("on_rows must be callable")
+
+    def sink(_zone, field, rows):
+        on_rows(field, rows)
+
+    return sample_zones(
+        case,
+        data,
+        info,
+        [zone],
+        fields,
+        phase=phase,
+        source=source,
+        include_values=include_values,
+        on_rows=None if on_rows is None else sink,
+        on_table=on_table,
+    )[zone]
+
+
+def sample_zones(
+    case,
+    data,
+    info,
+    zones,
+    fields,
+    *,
+    phase="phase-1",
+    source="native",
+    include_values=False,
+    on_rows=None,
+    on_table=None,
+):
+    """Read several zones from one immutable pair, without caching full arrays.
+
+    Returns {zone_name: {field: sample}}. The long form callback receives
+    (zone_name, field, rows). For other conventions see sample_many().
+    """
+    if not isinstance(zones, (list, tuple)) or not zones or not all(isinstance(z, str) for z in zones):
+        raise ValueError("Choose a nonempty list of surface zones")
+    if len(set(zones)) != len(zones):
+        raise ValueError("Duplicate surface zone")
     if not isinstance(fields, (list, tuple)) or not fields or any(k not in _KEYS for k in fields):
         raise ValueError("Choose a nonempty list of known surface fields")
     if len(set(fields)) != len(fields):
@@ -783,26 +851,48 @@ def sample_many(
         raise ValueError("include_values must be boolean")
     if on_rows is not None and not callable(on_rows):
         raise ValueError("on_rows must be callable")
+    if on_table is not None and not callable(on_table):
+        raise ValueError("on_table must be callable")
     with _reading(case, data, info) as reader:
-        if zone not in reader.zones:
-            raise ValueError(f"Unknown face zone: {zone}")
-        z = reader.zones[zone]
         phase = reader.aliases.get(phase, phase)
         if phase not in reader.phases:
             raise ValueError(f"Unknown or unverified phase: {phase}")
-        if source not in _sources(reader, z):
-            raise ValueError(f"Unavailable surface source for {zone}: {source}")
-        if include_values and z.count * len(fields) > _MAX_ROWS:
-            raise ValueError(
-                f"Per-face JSON exceeds {_MAX_ROWS} records; omit values or request fewer fields"
-            )
-        for key in fields:
-            status = reader.status(z, phase, source, key)
-            if status == "missing" or status == "partial" and source == "native":
+        count = 0
+        # Check the whole selection before invoking an output callback.
+        for name in zones:
+            if name not in reader.zones:
+                raise ValueError(f"Unknown face zone: {name}")
+            z = reader.zones[name]
+            if source not in _sources(reader, z):
+                raise ValueError(f"Unavailable surface source for {name}: {source}")
+            count += z.count * len(fields)
+            if include_values and count > _MAX_ROWS:
                 raise ValueError(
-                    f"Missing, incomplete or unsupported {source} field {key} for {phase} on {zone}"
+                    f"Per-face JSON exceeds {_MAX_ROWS} records; omit values or request fewer fields"
                 )
-        return _reduce(reader, z, phase, source, fields, include_values, on_rows)
+            for key in fields:
+                status = reader.status(z, phase, source, key)
+                if status == "missing" or status == "partial" and source == "native":
+                    raise ValueError(
+                        f"Missing, incomplete or unsupported {source} field {key} for {phase} on {name}"
+                    )
+        result = {}
+        for name in zones:
+
+            def emit(field, rows, zone=name):
+                on_rows(zone, field, rows)
+
+            result[name] = _reduce(
+                reader,
+                reader.zones[name],
+                phase,
+                source,
+                fields,
+                include_values,
+                emit if on_rows is not None else None,
+                on_table,
+            )
+        return result
 
 
 def sample(

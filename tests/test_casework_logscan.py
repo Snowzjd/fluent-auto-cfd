@@ -141,6 +141,47 @@ def test_log_cli_and_plot(tmp_path, capsys):
     assert "output" in json.loads(capsys.readouterr().err)["error"]
 
 
+@pytest.mark.parametrize(
+    "command,yes,no,all_no",
+    [
+        ("no NO", 0, 2, True),
+        ("yes no yes", 2, 1, False),
+        ("", None, None, None),
+        ("no false", None, None, None),
+        ("yes " * 129, None, None, None),
+    ],
+)
+def test_echo_is_observed_without_claiming_active_convergence(tmp_path, command, yes, no, all_no):
+    src = tmp_path / "journal.log"
+    src.write_bytes(
+        b"ignore this mention of /solve/monitors/residual/check-convergence? yes\n"
+        b"> /solve/monitors/residual/check-convergence? yes\n"
+        b"! 135 solution is converged\n"
+        + f"> /solve/monitors/residual/check-convergence? {command}\n".encode()
+        + b"\xff non-utf8\nInvalid command\n"
+    )
+    r = logscan.scan(src, full=True)
+    assert r["counts"]["residual_check_commands"] == 2
+    assert r["convergence"] == {
+        "last_residual_check_echo": {"scanned_line": 4, "yes": yes, "no": no, "all_no": all_no},
+        "last_native_message": {"scanned_line": 3, "iteration": 135},
+        "verified": False,
+    }
+    assert r["scope"]["encoding_is_assumed"] and r["scope"]["replacement_characters"] == 1
+    assert not r["verified"]
+
+
+def test_no_commands_in_tail_are_treated_as_unknown(tmp_path):
+    src = tmp_path / "local.log"
+    src.write_bytes(
+        codecs.BOM_UTF8 + b"> /solve/monitors/residual/check-convergence? no\n" + b"x" * 1100000 + b"\n"
+    )
+    r = logscan.scan(src, tail_mib=1)
+    assert r["convergence"]["last_residual_check_echo"] is None
+    assert not r["scope"]["encoding_is_assumed"]
+    assert logscan.scan(src, full=True)["convergence"]["last_residual_check_echo"]["all_no"]
+
+
 def test_does_not_treat_binary_as_a_transcript(tmp_path):
     p = tmp_path / "solver.out"
     p.write_bytes(b"\0abc")

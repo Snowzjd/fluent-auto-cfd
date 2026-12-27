@@ -1,3 +1,11 @@
+# Fluent Auto CFD v0.3.0
+
+- Added `case probe` for fast metadata and named face zone queries, selected phase or adjacent cell values, directional flow and per-face CSV. Saved probes retain full identity checks.
+- Added `case log` for bounded, read-only transcript analysis, recent residual plots and full-history CSV export. Kept solver process status and archive acceptance separate.
+- Added `case step-compare` for replaying paired transient archives with explicit checks on source identity, elapsed physical time and confounding changes.
+- Reduced memory for field comparisons and avoided loading the unrelated mesh workflow on existing-Case commands. Kept full verification for protected runs.
+- Added a self-contained Skill ZIP, offline verification and installation, dependency profiles, and relocatable tools for the mesh workflow. The optional Windows console covers `discover` and `case`.
+
 # Fluent Auto CFD v0.2.2
 
 **2026-12-27 · 本地升级分支**

@@ -117,8 +117,14 @@ def register(actions):
         "--source", choices=("native", "c0", "c1"), help="native face or adjacent cell projection"
     )
     probe.add_argument("--output", type=Path, help="new folder for probe.json, implies --strict")
-    probe.add_argument(
-        "--face-csv", action="store_true", help="also write the underlying per-face rows into --output"
+    shape = probe.add_mutually_exclusive_group()
+    shape.add_argument(
+        "--face-csv", action="store_true", help="face-values.csv with one row per face and field"
+    )
+    shape.add_argument(
+        "--face-wide",
+        action="store_true",
+        help="face-values.csv with one row per face, one column per field",
     )
     step = subs.add_parser(
         "step-compare", help="replay and compare two transient Case archives at a common physical time"
@@ -213,6 +219,7 @@ def invoke(args, *, on_run=None):
             phase=args.phase,
             output=args.output,
             face_csv=args.face_csv,
+            face_wide=args.face_wide,
             strict=args.strict,
             sha256_case=args.sha256_case,
             sha256_data=args.sha256_data,

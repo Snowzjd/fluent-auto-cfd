@@ -21,6 +21,8 @@ _CLOCK = re.compile(r"^Flow time\s*=\s*(\S+?)\s*s?,\s*time step\s*=\s*(\d{1,16})
 _REVERSE = re.compile(
     r"\breversed flow on\s+(\d{1,16})\s+faces?\s+(?:of|on)\s+([\w-]+)\s+(\d{1,12})\b", re.I
 )
+_CHECK = re.compile(r"^(?:>\s*)?/?solve/monitors/residual/check-convergence\?(?:\s+(.*))?$", re.I)
+_CONVERGED = re.compile(r"^!\s*(\d{1,16})\s+solution is converged\b", re.I)
 _ETA = re.compile(r"\d+:\d{1,2}:\d{1,2}")
 _RULES = [(code, re.compile(expr, re.I), hint) for code, expr, hint in diagnostic_rules()]
 _BLOCK = 65536
@@ -39,6 +41,7 @@ def _lines(path, size, limit, meta):
     with path.open("rb") as raw:
         mark = raw.read(4)
         codec, width = ("utf-8", 1)
+        has_bom = mark.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE))
         if mark.startswith(codecs.BOM_UTF16_LE):
             codec, width = "utf-16-le", 2
         elif mark.startswith(codecs.BOM_UTF16_BE):
@@ -52,7 +55,13 @@ def _lines(path, size, limit, meta):
             raw.seek(start - width)
             discard = raw.read(width) != "\n".encode(codec)
         raw.seek(start)
-        meta.update(start_byte=start, snapshot_bytes=size, encoding=codec)
+        meta.update(
+            start_byte=start,
+            snapshot_bytes=size,
+            encoding=codec,
+            encoding_is_assumed=not has_bom,
+            replacement_characters=0,
+        )
         decoder = codecs.getincrementaldecoder(codec)(errors="replace")
         pending = ""
         while raw.tell() < size:
@@ -60,6 +69,7 @@ def _lines(path, size, limit, meta):
             if not data:
                 raise ValueError("Transcript was truncated during reading")
             chunk = decoder.decode(data, final=raw.tell() == size)
+            meta["replacement_characters"] += chunk.count("\ufffd")
             if "\0" in chunk:
                 raise ValueError("Binary file or unsupported transcript encoding")
             lines = (pending + chunk).split("\n")
@@ -118,6 +128,7 @@ def _reduce(lines, folder, plots):
     back = {}
     segment = 0
     last_step_row = 0
+    last_check = last_converged = None
     with ExitStack() as stack:
         values_csv = _table(
             stack, folder, "residuals.csv", ["segment", "iteration", "quantity", "residual"]
@@ -213,8 +224,21 @@ def _reduce(lines, folder, plots):
                     record["max_faces"] = max(record["max_faces"], int(match[1]))
                 else:
                     counter["other_reverse_messages"] += 1
-            if re.match(r"^!\s*\d+\s+solution is converged\b", line, re.I):
+            if match := _CHECK.fullmatch(line):
+                # A journal echo can be rejected later. Do not infer active settings or
+                # associate the reply order with an unrelated residual table header.
+                answers = (match[1] or "").lower().split()
+                recognized = 1 <= len(answers) <= 128 and set(answers) <= {"yes", "no"}
+                counter["residual_check_commands"] += 1
+                last_check = {
+                    "scanned_line": n,
+                    "yes": answers.count("yes") if recognized else None,
+                    "no": answers.count("no") if recognized else None,
+                    "all_no": "yes" not in answers if recognized else None,
+                }
+            if match := _CONVERGED.match(line):
                 counter["native_convergence_messages"] += 1
+                last_converged = {"scanned_line": n, "iteration": int(match[1])}
             for code, expr, _ in _RULES:
                 if expr.search(line):
                     events[code] += 1
@@ -236,6 +260,11 @@ def _reduce(lines, folder, plots):
             "first": window[0][1],
         },
         "counts": dict(counter),
+        "convergence": {
+            "last_residual_check_echo": last_check,
+            "last_native_message": last_converged,
+            "verified": False,
+        },
         "reverse_flow_messages": back,
         "findings": [
             {
@@ -280,6 +309,7 @@ def scan(path: Path, *, tail_mib=None, full=False, output=None, plots=False):
             "verified": False,
             **summary,
             "limits": [
+                "Echoed checks may be rejected, changed or incomplete. A transient message may cover only one step.",
                 "Printed observations only. A solver message does not verify convergence, exit or conservation.",
                 "Reverse-flow messages count reports, not unique faces, area, mass flow or persistent backflow.",
                 "Observed dt requires consecutive increasing printed step clocks. Missing values are unknown.",

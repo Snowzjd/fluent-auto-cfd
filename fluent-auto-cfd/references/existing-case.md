@@ -4,15 +4,20 @@
 
 如果交付物只有网格和工况定义，请使用[网格配置路径](execution.md)。两个入口的证据和验收标准分别管理。现有算例的 `completed` 只表示完成了求解计划和独立复开，不能作为原 CHT 流程的 G3、G4 或工程验收凭据。
 
+只需读日志、按面提取或比较瞬态归档时，直接用[离线查询与排错](observations.md)。
+
 ## 在另一台机器准备环境
 
-推荐 Windows x64、64 位 Python 3.12。从本地分支根目录在 PowerShell 执行。已有合适的 Python 环境时，直接将 `$py` 指向该环境的解释器。
+推荐 Windows x64、64 位 Python 3.12。在独立工作区打开 PowerShell。把 `$root` 设为源码仓库根目录或安装后的 Skill 目录。已有合适的 Python 环境时，直接将 `$py` 指向该环境的解释器。
 
 ```powershell
 python -m venv .venv
 $py = '.\.venv\Scripts\python.exe'
-$cli = '.\fluent-auto-cfd\scripts\auto_cfd.py'
-& $py -m pip install -r requirements-case.txt
+$root = 'D:\CFD\fluent-auto-cfd'
+$skill = if (Test-Path -LiteralPath "$root\SKILL.md") { $root } else { "$root\fluent-auto-cfd" }
+$cli = "$skill\scripts\auto_cfd.py"
+& $py -m pip install -r "$root\requirements-case.txt"
+& $py -B "$skill\scripts\check_env.py" case
 & $py -B $cli case --help
 & $py -B $cli discover
 ```
@@ -255,7 +260,9 @@ $again = @('--readback-case','D:\CFD\run01\reopen\readback.cas.h5',
 
 ```powershell
 $py = '.\.venv\Scripts\python.exe'
-$cli = '.\fluent-auto-cfd\scripts\auto_cfd.py'
+$root = 'D:\CFD\fluent-auto-cfd'
+$skill = if (Test-Path -LiteralPath "$root\SKILL.md") { $root } else { "$root\fluent-auto-cfd" }
+$cli = "$skill\scripts\auto_cfd.py"
 $run = '.\runs\transient-01'
 & $py -B $cli case status $run
 & $py -B $cli case pause $run

@@ -10,14 +10,13 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
-
-from .. import environment, runtime
 from .storage import SCHEMA, directory, read_json
 
 
 def cores(value):
     if value == "auto":
+        import psutil
+
         return max(1, min(1024, (psutil.cpu_count(logical=False) or os.cpu_count() or 1) - 1))
     return int(value)
 
@@ -25,6 +24,9 @@ def cores(value):
 def preflight(
     case, *, req, data=None, sha256_case=None, sha256_data=None, exe=None, udf_dir=None, out_root=None
 ):
+    import psutil
+
+    from .. import environment, runtime
     from .caseio import inspect
     from .model import resolve
     from .phases import udf_hashes
@@ -131,6 +133,8 @@ def _tail(path, limit=512 * 1024):
 
 
 def _snapshot(folder):
+    import psutil
+
     samples = []
     for line in _tail(folder / "resources.jsonl").splitlines()[-4:]:
         try:
