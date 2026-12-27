@@ -10,7 +10,7 @@ from pathlib import Path
 from ..environment import select_fluent
 from ..results import document
 from ..runtime import run_fluent
-from . import caseio, evidence, fields, journal, model, pseudo
+from . import caseio, evidence, fields, journal, lee_audit, model, phase_audit, pseudo
 from .analysis import boiling_balance
 from .model import Control, Request
 from .phases import udf_hashes
@@ -95,7 +95,9 @@ def _check_controls(info, control, expected, plan):
         raise ValueError("Saved physical time-step differs from plan")
 
 
-def _accepted(folder, source, req, plan, control, before, count, *, first, baseline, measure, paused):
+def _accepted(
+    folder, source, req, plan, control, before, count, *, first, baseline, measure, paused, audit_mesh=None
+):
     info = source["case"]
     text, solver = evidence.session(folder, plan["release"], info, experimental=req.experimental)
     grid = evidence.grid(text) if first else None
@@ -131,7 +133,18 @@ def _accepted(folder, source, req, plan, control, before, count, *, first, basel
     final_info, final = _pair(folder, "final", info, plan, baseline=baseline)
     _check_controls(final_info, control, info, plan)
     parsed = evidence.parse(text, info, req, plan, control, initial, final, count=count, paused=paused)
-    meta = fields.audit(folder / "final.cas.h5", folder / "final.dat.h5", final_info, measure=measure)
+    if audit_mesh is not None:
+        current = lee_audit.sample(
+            folder / "final.cas.h5",
+            folder / "final.dat.h5",
+            final_info,
+            audit_mesh,
+            native=parsed["records"][-1],
+        )
+        meta = current["fields"]
+        transition["phase_monitor"] = phase_audit.entry(folder.name, final, current)
+    else:
+        meta = fields.audit(folder / "final.cas.h5", folder / "final.dat.h5", final_info, measure=measure)
     if final_info.get("phases") and final_info["phases"].get("rpi"):
         meta["rpi_walls"] = fields.rpi_walls(
             folder / "final.cas.h5", folder / "final.dat.h5", final_info, parsed["records"][-1]["heat_w"]
@@ -158,7 +171,24 @@ def _readback(folder, source, req, plan, baseline, last, setup):
         _check_controls(result_info, Control(**last["controls"]), info, plan)
     if not evidence.same_clock(saved, last["final"]) or saved["iteration"] != last["final"]["iteration"]:
         raise ValueError("Independent readback modified the clock")
-    report = evidence.parse_reopen(text, info, saved, last["records"][-1])
+    boundary_change = None
+    try:
+        report = evidence.parse_reopen(text, info, saved, last["records"][-1])
+    except evidence.ReopenFluxError as exc:
+        # Preserve the original tolerance failure. Only an unambiguous zero-step
+        # VOF reconstruction can enter review rather than fail the entire archive.
+        if (
+            not lee_audit.supported(info)
+            or not lee_audit.supported(result_info)
+            or saved["time_s"] != last["final"]["time_s"]
+        ):
+            raise
+        boundary_change = phase_audit.review_boundary_change(
+            setup, folder, result_info, last["records"][-1], exc.report, exc.exceeded
+        )
+        if not boundary_change:
+            raise
+        report = exc.report
     errors = fields.compare(setup, folder, result_info)
     readback = {"solver": solver, "saved": saved, "report": report, "maximum_absolute_error": errors}
     if plan.get("pseudo_time"):
@@ -171,7 +201,12 @@ def _readback(folder, source, req, plan, baseline, last, setup):
             # A source reconstructed from the stored solution is not a
             # transported primary variable. Preserve its discrepancy and
             # require review instead of discarding primary-field evidence.
-            readback.update(review="reconstructed_phase_source", source_tolerance=tolerance, source_peak=peak)
+            readback.update(
+                review="reconstructed_phase_source", source_tolerance=tolerance, source_peak=peak
+            )
+    if boundary_change:
+        readback["boundary_reconstruction"] = boundary_change
+        readback.setdefault("review", "reconstructed_boundary_flux")
     return readback
 
 
@@ -472,7 +507,11 @@ def run(
         accepted = []
         baseline = None
         measure = None
-        if info["phases"] and info["format"] == "cff":
+        audit_mesh = None
+        if lee_audit.supported(info):
+            audit_mesh = lee_audit.inventory(root / "input" / "source.cas.h5", info)
+            measure = audit_mesh["volumes"]
+        elif info["phases"] and info["format"] == "cff":
             measure = fields.measures(root / "input" / "source.cas.h5", info)
         native = {
             "timeout_s": req.timeout_s,
@@ -538,6 +577,7 @@ def run(
                     baseline=baseline,
                     measure=measure,
                     paused=paused,
+                    audit_mesh=audit_mesh,
                 )
             except (ValueError, RuntimeError) as exc:
                 next_control = model.segment(req, plan, model.adjust(plan, info, control), done, used)[1]
@@ -579,6 +619,8 @@ def run(
             item.update(verdict="saved", reason=cause, completed=result["completed"], paused=paused)
             attempts.append(item)
             state.update(completed=done, checkpoint=name, last_clock=before, phase="checkpoint")
+            if "phase_monitor" in result:
+                state["phase_monitor"] = result["phase_monitor"]
             atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
             if review:
                 status = "review_required"
@@ -624,6 +666,8 @@ def run(
         }
         if plan["mode"] == "transient":
             result.update(target_time_s=state["target_time_s"], physical_steps=used)
+        if "phase_monitor" in state:
+            result["phase_monitor"] = state["phase_monitor"]
         if review:
             result.update(passed=False, review=review)
         atomic(root, result)

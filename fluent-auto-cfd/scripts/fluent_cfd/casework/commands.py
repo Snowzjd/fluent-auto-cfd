@@ -139,6 +139,15 @@ def register(actions):
     verify.add_argument("--report-sha256", help="trusted SHA-256 of report-manifest.json")
     verify.add_argument("--archive", type=Path, help="original Case archive to recompute all report tables")
     verify.add_argument("--manifest-sha256", help="trusted SHA-256 of case-manifest.json")
+    phase = subs.add_parser("phase-audit", help="offline 3D VOF/Lee cell source and boundary face checks")
+    _source(phase)
+    phase.add_argument("--readback-case", type=Path, help="independently saved zero-step CFF Case")
+    phase.add_argument("--readback-data", type=Path, help="matching zero-step CFF Data")
+    phase.add_argument("--readback-sha256")
+    phase.add_argument("--readback-data-sha256")
+    phase.add_argument("--output", type=Path, help="fresh directory for face and source CSVs plus JSON")
+    phase.add_argument("--cell-csv", action="store_true", help="write all fluid cells instead of outliers")
+    phase.add_argument("--strict", action="store_true", help="return exit code 1 on review findings")
     for name, help_text in (
         ("inspect", "offline Case identity, settings and phase diagnostics"),
         ("preflight", "check installed solver, inputs, resources and plan offline"),
@@ -224,6 +233,10 @@ def invoke(args, *, on_run=None):
             document(dest, result)
             result["saved"] = {"directory": str(root), "sha256": signature(dest)}
         return result
+    if action == "phase-audit":
+        from .phase_audit import run as audit_phases
+
+        return audit_phases(args)
     if action == "verify-report":
         from .report import verify_report
 
@@ -269,9 +282,15 @@ def invoke(args, *, on_run=None):
             phases = result["case"]["phases"]
             if phases and phases["mechanism"] not in ("vof-lee", "eulerian-boiling"):
                 raise ValueError("Cannot infer liquid and vapor fields from an unsupported phase model")
+            from . import lee_audit, phase_audit
             from .fields import audit
 
-            result["fields"] = audit(args.case, args.data, result["case"])
+            if lee_audit.supported(result["case"]):
+                result["fields"], result["phase_audit"] = phase_audit.inspect_fields(
+                    args.case, args.data, result
+                )
+            else:
+                result["fields"] = audit(args.case, args.data, result["case"])
         return {"status": "inspected", "launched": False, **result}
     if action in ("plan", "solve", "preflight"):
         from .model import Request

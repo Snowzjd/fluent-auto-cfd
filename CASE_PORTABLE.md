@@ -38,6 +38,18 @@ if ($LASTEXITCODE -ne 0) { throw '请先检查上一步诊断' }
 
 实际运行时，另开一个终端用 `AutoCFD.exe case status D:\CFD\run01` 查询。`case pause` 在下一个报告边界保存退出。确认状态为 `paused` 后使用 `case resume D:\CFD\run01 --output D:\CFD\run02` 续算到新目录。`case stop` 丢弃当前未保存段。命令行工作流实行串行保护，主机上已有其他 Fluent 会话时会拒绝启动，不会结束其他作业。使用 `case diagnose` 检查异常。脚本应同时核对退出码、JSON 中的运行状态、实际终点与质量判据。
 
+## 复核 VOF 回流和 Lee 传质
+
+在已有三维瞬态 VOF/Lee 的 CFF Case 和 Data 上运行。此路径按原相域和字段读取 V221 Build 10213 的数据，不执行 UDF 或启动 Fluent。先将目录替换成自己的路径。
+
+```powershell
+$pair = @('--case','D:\CFD\run01\part-0001\final.cas.h5',
+          '--data','D:\CFD\run01\part-0001\final.dat.h5')
+& $cli case phase-audit @pair --output D:\CFD\faces01
+```
+
+打开 `port-directions.csv` 比较进出流量和回流面积，`port-faces.csv` 可按网格面号定位。`lee-sources.csv` 区分原始与公式积分，`lee-exceptions.csv` 列出超差单元。若有同一时刻的独立复读文件，可追加 `--readback-case`、`--readback-data` 和各自路径。`--strict` 使复核项返回非零退出码，原始差异仍保留。详见[适用范围与读数说明](fluent-auto-cfd/references/existing-case.md#逐面回流与逐单元-lee-复核)。
+
 ## 使用范围
 
 本便携版提供 `discover` 与全部 `case` 子命令。参阅[既有算例操作](fluent-auto-cfd/references/existing-case.md)及[原生验证范围](fluent-auto-cfd/references/existing-case-validation.md)，把源码示例的 `& $py -B $cli` 改为 `& .\AutoCFD.exe` 即可。网格配置、原版批处理、优化、VTK 工具等入口保留在完整 Git 分支中。独立图形桌面程序另行安装。
