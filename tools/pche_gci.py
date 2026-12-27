@@ -12,7 +12,9 @@ import sys
 from tempfile import TemporaryDirectory
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fluent-auto-cfd" / "scripts"))
+    _root = Path(__file__).resolve().parents[1]
+    _skill = _root / "fluent-auto-cfd" if (_root / "fluent-auto-cfd/scripts").is_dir() else _root
+    sys.path.insert(0, str(_skill / "scripts"))
 
 from fluent_cfd.integrations.gci import _LEVELS, _checked_path, _number, _sha, verified_uniform_observations
 from fluent_cfd.integrations.refinement import read_uniform_triad
