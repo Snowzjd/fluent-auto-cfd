@@ -87,6 +87,8 @@ REQUIRED = (
         "scripts/auto_cfd_case.py",
         "scripts/check_env.py",
         "scripts/fluent_cfd/casework/probe.py",
+        "scripts/fluent_cfd/casework/history.py",
+        "scripts/fluent_cfd/casework/workbook.py",
         "scripts/fluent_cfd/casework/logscan.py",
         "scripts/fluent_cfd/casework/surfaces.py",
         "scripts/fluent_cfd/casework/stepcheck.py",

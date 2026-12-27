@@ -1,16 +1,23 @@
 # Fluent Auto CFD
 
-Local 0.3.0 branch · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
+Local 0.4.0 branch · [快速上手](WORKFLOW.html) · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
 
 Run Fluent from a Windows command line, a script or an optional [Codex Skill](fluent-auto-cfd/SKILL.md). The workflow runs independently of the desktop application and requires no AI service. Choose a trusted existing Case with optional restart Data, or use the original three-domain conjugate heat transfer (CHT) mesh workflow. Native runs require your own input, Fluent installation and Solver license.
 
-The new `case` commands inspect Case metadata, create a protected journal, supervise the solve, verify checkpoints, reopen the final fields and export a local HTML report, CSV tables and PNG plots. Native tests used Fluent 2022 R1 Build 10213. Other releases require an explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
+The new `case` commands inspect Case metadata, create a protected journal, supervise the solve, verify checkpoints, reopen the final fields and export a local HTML report, CSV tables and PNG plots. Use `case history` to plot selected face-zone quantities across saved fields or `case workbook` to sample actual monitor points into one offline Excel file. Native tests used Fluent 2022 R1 Build 10213. Other releases require an explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
 
 For a transient Case, `--auto-time` reads the active duration setting on supported V221 fixed-step CFF inputs, accounts for the restart clock and plans bounded adaptive work. Review `plan.auto_time.purpose` before solving. A trial or a budget-limited interval can finish without reaching a physical endpoint.
 
 ## Installation
 
 For existing Case files, the [Windows x64 console ZIP](CASE_PORTABLE.md) runs `discover` and the full `case` group without a separate Python or desktop installation. Extract the entire archive, keep the runtime directory with the executable and run `.\AutoCFD.exe case --help`. The source checkout below includes all original mesh, study and batch commands.
+
+To rebuild the offline kit on Windows x64, use a clean Python 3.12 environment with the dependencies in `requirements-case-build.txt`. Run from the repository root, using a fresh build path. The second command combines your matching console ZIP, the verified Skill installer, the Skill archive and the Chinese quick start.
+
+```powershell
+python -B tools/build_case_portable.py .\build040
+python -B tools/build_workflow_kit.py .\build040\FluentAutoCFD-Workflow-0.4.0-portable-x64.zip .\dist
+```
 
 Use 64-bit Python 3.12 on Windows. From this branch's source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
 
@@ -36,7 +43,7 @@ The [Skill](fluent-auto-cfd/SKILL.md) can run from this checkout or a self-conta
 
 ```powershell
 python -B tools/build_skill.py --out-dir dist
-$zip = '.\dist\fluent-auto-cfd-0.3.0.zip'
+$zip = '.\dist\fluent-auto-cfd-0.4.0.zip'
 $skills = Join-Path (Get-Location) '.agents\skills'
 python -B tools/build_skill.py --install $zip --skills-dir $skills
 if ($LASTEXITCODE) { throw 'Installation failed' }
@@ -52,7 +59,7 @@ Open a new session in the target project and ask `$fluent-auto-cfd` to check you
 
 ### 从已有 Case 开始
 
-本地 0.3.0 分支提供独立 Skill 和可选的 Windows 控制台。仅查日志、面数据或步长差异可直接看[离线查询与排错](fluent-auto-cfd/references/observations.md)。续算、自动调时和按模型选择的核查见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
+本地 0.4.0 分支提供独立 Skill 和可选的 Windows 控制台。从保存点提取面区曲线用 `case history`，按指定步数汇总监测数据用 `case workbook`。仅查日志、面数据或步长差异可直接看[离线查询与排错](fluent-auto-cfd/references/observations.md)。续算、自动调时和按模型选择的核查见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
 
 ```powershell
 $cli = 'fluent-auto-cfd/scripts/auto_cfd.py'

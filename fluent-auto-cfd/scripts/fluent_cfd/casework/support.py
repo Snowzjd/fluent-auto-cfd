@@ -13,19 +13,32 @@ from pathlib import Path
 from .storage import SCHEMA, directory, read_json
 
 
-def cores(value):
-    if value == "auto":
-        import psutil
+def _available_cpus():
+    """Bound the host estimate by the CPUs granted to this process, if exposed."""
+    import psutil
 
-        return max(1, min(1024, (psutil.cpu_count(logical=False) or os.cpu_count() or 1) - 1))
-    return int(value)
+    physical = psutil.cpu_count(logical=False)
+    logical = psutil.cpu_count() or os.cpu_count()
+    try:
+        affinity = len(psutil.Process().cpu_affinity()) or None
+    except (AttributeError, NotImplementedError, OSError, psutil.Error):
+        affinity = None
+    available = min(n for n in (physical or logical or 1, logical, affinity) if n)
+    return {
+        "logical_cpus": logical,
+        "physical_cores": physical,
+        "affinity_cpus": affinity,
+        "recommended_cores": min(1024, max(1, available - 1)),
+    }
+
+
+def cores(value):
+    return _available_cpus()["recommended_cores"] if value == "auto" else int(value)
 
 
 def preflight(
     case, *, req, data=None, sha256_case=None, sha256_data=None, exe=None, udf_dir=None, out_root=None
 ):
-    import psutil
-
     from .. import environment, runtime
     from .caseio import inspect
     from .model import resolve
@@ -61,8 +74,11 @@ def preflight(
         warnings.append(
             "Experimental release or build. Validate on a trusted reference before production use."
         )
-    if req.cores > (psutil.cpu_count() or 1):
+    cpus = _available_cpus()
+    if req.cores > (cpus["logical_cpus"] or 1):
         warnings.append("Requested cores exceed detected logical processors")
+    if cpus["affinity_cpus"] and req.cores > cpus["affinity_cpus"]:
+        warnings.append("Requested cores exceed the current process CPU affinity")
     if hashes:
         warnings.append("Existing native UDF sources and hooks require a separate code review")
     target = Path(out_root or ".").resolve()
@@ -112,8 +128,8 @@ def preflight(
         "udf_sources": hashes,
         "host": {
             "platform": sys.platform,
-            "logical_cpus": psutil.cpu_count(),
-            "physical_cores": psutil.cpu_count(logical=False),
+            **cpus,
+            "requested_cores": req.cores,
         },
         "resources": resources,
         "checkpoint_estimate_bytes": estimate,

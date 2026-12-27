@@ -126,6 +126,44 @@ def register(actions):
         action="store_true",
         help="face-values.csv with one row per face, one column per field",
     )
+    history = subs.add_parser(
+        "history", help="sample named faces over a replayed archive or ordered CFF pairs"
+    )
+    history.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
+    history.add_argument(
+        "--pair",
+        type=Path,
+        nargs=2,
+        metavar=("CASE", "DATA"),
+        action="append",
+        help="ordered CFF pair, repeat for every saved time instead of an archive",
+    )
+    history.add_argument("--manifest-sha256", help="trusted SHA-256 of the archive manifest")
+    history.add_argument(
+        "--allow-renamed-pair",
+        action="store_true",
+        help="confirm that renamed --pair inputs belong together",
+    )
+    history.add_argument(
+        "--saved-only", action="store_true", help="omit initial field from a verified archive"
+    )
+    history.add_argument("--zone", action="append", required=True, help="face zone name, repeatable")
+    history.add_argument("--field", action="append", required=True, help="field key from probe, repeatable")
+    history.add_argument("--source", choices=("native", "c0", "c1"), default="native")
+    history.add_argument("--phase", default="phase-1", help="phase-N or an available phase alias")
+    history.add_argument(
+        "--metric",
+        default="auto",
+        choices=("auto", "surface", "mass", "positive-mass", "negative-mass", "sum", "min", "max"),
+        help="trend metric, auto sums integrated rates or averages by face area/length",
+    )
+    target = history.add_mutually_exclusive_group(required=True)
+    target.add_argument("--output", type=Path, help="fresh directory for CSV, HTML and manifest")
+    target.add_argument(
+        "--verify", type=Path, help="rebuild an existing history with the same sources and selectors"
+    )
+    history.add_argument("--history-sha256", help="trusted SHA-256 of history.json for --verify")
+    history.add_argument("--strict", action="store_true", help="exit 1 on review status or missing values")
     step = subs.add_parser(
         "step-compare", help="replay and compare two transient Case archives at a common physical time"
     )
@@ -182,17 +220,27 @@ def register(actions):
         ("resume", "continue a verified pause into a fresh directory"),
         ("verify", "replay a complete or paused archive offline"),
         ("report", "replay and export offline engineering diagnostics"),
+        ("workbook", "export sampled monitors from a replayed Case archive to Excel"),
     ):
         cmd = subs.add_parser(name, help=help_text)
         cmd.add_argument("directory", type=Path)
-        if name in ("verify", "resume", "report"):
+        if name in ("verify", "resume", "report", "workbook"):
             cmd.add_argument("--manifest-sha256")
         if name in ("resume", "report"):
             cmd.add_argument("--output", type=Path, required=True)
         if name == "resume":
+            from .support import cores
+
             cmd.add_argument("--fluent-exe", dest="exe", type=Path)
-            cmd.add_argument("--cores", type=int)
+            cmd.add_argument("--cores", type=cores, help="positive count, or auto for this host")
             cmd.add_argument("--trust-archived-udf", action="store_true")
+        if name == "workbook":
+            cmd.add_argument("--every", type=int, default=1, help="physical steps or steady iterations per sample")
+            target = cmd.add_mutually_exclusive_group(required=True)
+            target.add_argument("--output", type=Path, help="new directory for monitors.xlsx and workbook.json")
+            target.add_argument("--verify", type=Path, help="rebuild with the same archive and --every")
+            cmd.add_argument("--workbook-sha256", help="trusted SHA-256 of workbook.json for --verify")
+            cmd.add_argument("--strict", action="store_true", help="exit 1 if the source needs review")
         if name == "report":
             cmd.add_argument("--plots", action="store_true", help="render residual, monitor and field PNGs")
             cmd.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
@@ -225,6 +273,10 @@ def invoke(args, *, on_run=None):
             sha256_data=args.sha256_data,
             allow_renamed=args.allow_renamed_pair,
         )
+    if action == "history":
+        from .history import run as sample_history
+
+        return sample_history(args)
     if action == "step-compare":
         from ..results import document
         from . import stepcheck
@@ -334,6 +386,10 @@ def invoke(args, *, on_run=None):
         return resume(
             checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf
         )
+    if action == "workbook":
+        from .workbook import run as export_workbook
+
+        return export_workbook(checked, args)
     if action == "report":
         from .report import export
 

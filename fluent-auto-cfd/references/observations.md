@@ -67,6 +67,35 @@ $pair = @('--case', $cas, '--data', $dat)
 - `--face-csv` 每行一个面的一项值，用 `sample` 关联汇总表或 `probe.json` 中的 `samples[].sample`。需要拼接时以面区、相域、数据源和 `face_id` 对齐，不按行序猜测。
 - 二选一，均写入 `face-values.csv`，分批输出原始面号、C0/C1、几何中心、面积或长度和所选值。CSV 使用带 BOM 的 UTF-8，Python 读取时用 `encoding="utf-8-sig"`。原始区域名保留在 JSON 中，CSV 对可能触发表格公式的名称加前导单引号。
 
+## 导出监测表
+
+有 `case-manifest.json` 的归档可以导出一个无需宏的静态 Excel 工作簿。先用 `case verify` 查状态。若想在**求解期间**跟踪进度，请用 `case status` 和 `case log`，待保存后再导表。若只有独立文件对，可用下节的面区历史。
+
+```powershell
+& $py -B $cli case workbook $run --every 5 --output $newTables
+& $py -B $cli case workbook $run --every 5 --verify $newTables
+```
+
+- 打开 `monitors.xlsx`。首张表列出归档状态、复核原因、全程超限点数和最大目标比。监测、面区和残差各自按行排列。按面区名称筛选可读出对应的流量、面积加权静压与质量加权静温。字段随模型和已记录的量变化，缺测值留空。多进出口时不代选压差。完整内迭代历史见 `case report` 的 `residuals.csv`。
+- 默认 `--every 1` 保留全部监测记录。以本次起始步号或迭代号为基准，每隔 N 个实际物理步或稳态迭代取达到该位置的首个实测点。稳态打印稀疏时可能跨过多个位置，同一条只输出一次。始终包含末条。步长自适应时，等步数采样的时间间隔可变。计算阶段的 `case solve --every` 是求解器报告频率，瞬态固定逐步记录。
+- 复算时用同一版工作流和相同的间隔。可信的 `--workbook-sha256` 对应 `workbook.json`。该文件内的 `xlsx_sha256` 对应工作簿本身。请另存编辑副本，保留原件供逐字节核对。
+
+## 画指定面区的历史曲线
+
+```powershell
+# 先从 probe 选择同一相域和数据源都有的面、字段
+& $py -B $cli case history $run --zone $zone --field $field --output $newTrend
+& $py -B $cli case history $run --zone $zone --field $field --verify $newTrend
+# 或按真实先后顺序给出至少两对已停止写入的 CFF 文件
+& $py -B $cli case history --pair $case1 $data1 --pair $case2 $data2 --zone $zone --field temperature --metric mass --output $otherTrend
+```
+
+打开 `index.html` 查看趋势和最近观测，`history.csv` 保存全部数值、方向和加权方式，`history.json` 记录源文件和选择条件。可重复给出 `--zone` 或 `--field`。所有组合须可用。单独选择 `--phase` 和 `--source native|c0|c1`。默认 `--metric auto` 对单面已积分流率求和，对其余量按几何面积或长度加权。可选 `surface`、`min`、`max`、`sum` 或 `mass`。后者使用同相质量流量绝对值加权。用 `positive-mass` 或 `negative-mass` 分开看进出流。外边界正向为流入。无有效权重时留空并断开曲线。
+
+归档经重放后取初场和每个已保存段的末场。`--saved-only` 省略初场。不会把回退段、失败重试或零步复开当作新时刻。独立文件对需要兼容的几何、边界、物理模型、区域和时钟。即使均可读取，也需自行确认属于同一连续算例。瞬态横坐标为实际流动时间。仅连续两步的差值可作为观测步长，跳步时只给区间。稳态只按迭代号画图。
+
+两个命令均接受 `--output` 新目录或 `--verify` 已生成目录。验证时保留同一组输入和参数，可附可信的 `--manifest-sha256` 固定源归档。趋势结果另用 `--history-sha256` 固定 `history.json`。没有可信摘要时只验证自洽。`--strict` 使原归档需复核或趋势有缺测时返回非零退出码，仍保留导出内容。
+
 ## 比较两段瞬态结果
 
 仅适用于通过 `case verify` 重放的两份已有 Case 归档。网格配置流程另用[配置式时间对照](analysis.md)。

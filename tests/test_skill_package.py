@@ -303,7 +303,7 @@ def test_unpacked_existing_case_workflow_and_version(installed, tmp_path):
     )
     run = _cli(tmp_path, skill / "scripts/auto_cfd.py", "case", "--help")
     assert run.returncode == 0, run.stderr
-    for entry in ("inspect", "preflight", "plan", "solve", "resume", "verify-report"):
+    for entry in ("inspect", "preflight", "plan", "solve", "resume", "verify-report", "history", "workbook"):
         assert entry in run.stdout
 
 

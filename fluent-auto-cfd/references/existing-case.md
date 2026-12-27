@@ -26,7 +26,7 @@ $cli = "$skill\scripts\auto_cfd.py"
 
 - `discover` 从 `AWP_ROOTxxx`、标准安装目录及 PATH 枚举启动器，用 Windows 文件版本确认。`--version auto` 默认选择与 Case 一致的版本。找不到或存在多套同版时，给 `case preflight`、`case solve` 或 `case resume` 传 `--fluent-exe` 和本机 `fluent.exe` 完整路径。无须改变系统 PATH。
 - 原生测试覆盖 V221 Build 10213。其他版本、其他构建和跨版本读取要求显式 `--experimental`。可以用 `--version V231 --experimental` 试验指定的较新版本。禁止用更旧的 Solver 读取较新的 Case。新版本的 CFF 字段、TUI 提示或日志可能发生变化，预检通过仍可能在求解或核对阶段停止。先用可复现的小样比对，再用于正式项目。详见[验证记录](existing-case-validation.md)。
-- `--cores 2` 指定并行核数，默认 1。`--cores auto` 按检测到的物理核心数预留一核，至少使用一核，无法读取时退回逻辑处理器计数。核数还受并行授权、作业分区、内存和 UDF 编译环境影响。程序按 Case 维度选择 `2ddp` 或 `3ddp`，统一使用双精度。
+- `--cores 2` 指定并行核数，默认 1。`--cores auto` 优先按物理核心数推荐，缺少物理核心信息时使用逻辑处理器计数。能读取进程 CPU 亲和性时同时受其限制，再预留一个，至少选一核。预检的 `host` 列出主机检测结果、推荐值和实际请求。`case resume` 也可以用 `--cores auto` 重新选择。核数还受并行授权、作业分区、内存和 UDF 编译环境影响。程序按 Case 维度选择 `2ddp` 或 `3ddp`，统一使用双精度。
 - 每个本地会话启动前复查可用物理内存、提交余量和工作盘空间，现有保护下限分别为 6、6、12 GiB。`case preflight` 提供不含和包含重算的检查点空间估计，CFF 压缩率、UDF 及日志会使实占变化。建议将输出放到空间充足、可写的本地目录。受管命令行作业串行运行，检测到其他 Fluent 会话时保留原会话并阻止新启动。
 
 ## 确认原始文件
@@ -294,6 +294,7 @@ $report = '.\reports\review-01'
 ```
 
 - `case verify` 重新核对清单、文件摘要、Journal、每段控制与重算决定、原生日志、Data 时钟、字段和复开证据。`verified: true` 表示归档自洽。`review_required` 仍返回 `passed: false` 和非零退出码。复核状态也可以导出报告，便于查找原因。
+- 需要 Excel 表格可用 `case workbook $run --every 5 --output .\tables`。用 `case history` 另行提取指定面区的保存点曲线，见[采样规则与复算](observations.md#导出监测表)。两者均可离线重建，无需 Excel。
 - `case report` 生成自包含 `index.html`、`analysis.json`、`residuals.csv`、`monitors.csv`、`zone-fluxes.csv`、`checkpoints.csv`、`controls.csv`、`field-ranges.csv` 和 `report-manifest.json`。`--cell-csv` 额外导出按原生单元 ID 排列的末态字段，可能占用大量磁盘。残差按每次实际内迭代导出，监测量按报告或物理步导出，分相储量按检查点导出。空项表示字段不可用或计算条件不成立。
 - `--plots` 画出残差、流量、可用的温度与 Courant 数、物理步长、内迭代、相分率、分相质量、储量对比以及场图。二维使用原生单元多边形，三维按真实单元与笛卡尔平面的交面着色。`--axis x|y|z` 和 `--fraction` 控制法向与截面在包围盒内的相对位置，比例严格在 0 和 1 之间。自动切面未穿过所需流体时请换切面。流线由掩膜网格上的面内投影速度计算，仅反映面内趋势，三维迹线需要另做积分。狭长截面的显示放大倍数会在图中注明。
 - `case verify-report` 核对报告清单和所有文件。指定 `--archive` 后，重放源归档并重新计算指标、CSV 和 HTML。PNG 只按摘要和格式核对，不跨版本重画。若要证明文件来自可信交付，请独立保存求解输出中的 `manifest_sha256` 和报告输出中的 `report_sha256`，分别用 `--manifest-sha256` 和 `--report-sha256` 固定。没有外部可信摘要时仅检查内容自洽。

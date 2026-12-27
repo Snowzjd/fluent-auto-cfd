@@ -1,3 +1,10 @@
+# Fluent Auto CFD v0.4.0
+
+- Added `case history` for named face zones, phases and weighted field quantities across a replayed archive or an ordered set of Case/Data pairs. Export CSV and a local HTML plot. Preserve review findings and distinguish gaps from observed time steps.
+- Added `case workbook` with a selectable interval in physical steps or steady iterations. Its static Excel tables retain the final point and identify pre-sampling residual excursions. Both exports support offline reconstruction with trusted digests.
+- Bounded automatic core recommendations by process affinity where available, including resume. The console and Skill share the same offline commands, no Excel installation required.
+- Kept the native solver and scientific validation scope of the earlier release. The workflow ships separately from Studio.
+
 # Fluent Auto CFD v0.3.0
 
 - Added `case probe` for fast metadata and named face zone queries, selected phase or adjacent cell values, directional flow and per-face CSV. Saved probes retain full identity checks.

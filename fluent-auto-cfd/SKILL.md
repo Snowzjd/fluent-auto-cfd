@@ -1,6 +1,6 @@
 ---
 name: fluent-auto-cfd
-description: 对 Ansys Fluent 日志、已有 Case/Data 或网格开展离线诊断、命名面统计、受保护的稳态与瞬态计算、独立复开、步长对照和后处理。支持已配置的流动沸腾，以及网格与工况配置驱动的共轭传热、参数扫描和验证。
+description: 对 Ansys Fluent 日志、已有 Case/Data 或网格开展离线诊断、命名面统计与趋势、监测量 Excel 汇总、受保护的稳态与瞬态计算、独立复开、步长对照和后处理。支持已配置的流动沸腾，以及网格与工况配置驱动的共轭传热、参数扫描和验证。
 ---
 
 # Fluent 自动计算与复核
@@ -14,11 +14,13 @@ description: 对 Ansys Fluent 日志、已有 Case/Data 或网格开展离线诊
 | 仅看原始日志、残差、错误或时间推进 | `case log <日志>`。默认读末尾，需全程历史再选 `--full` |
 | 查看模型、区域、保存时钟，或读取已有监测面 | `case probe --case <文件> [--data <文件>]`。配套 CFF 加 `--list-fields` 后按实际可用项选择面、相域、数据源和物理量 |
 | 正式核对或续算已有算例 | [已有 Case 手册](references/existing-case.md)。只验文件用 `case inspect`，准备计算用 `case preflight`，需要看首段 Journal 再用 `case plan`。获准计算后执行 `case solve` |
+| 多份已保存 CFF 或受管归档，要看某面随时间的变化 | `case history`。先查实际面名和字段。每条曲线只用保存点，按物理时刻或稳态迭代号排列 |
+| 需要可筛选的 Excel 数据 | `case workbook <归档> --every N --output <新目录>`。按实际物理步或稳态迭代间隔抽取监测记录，保留末点 |
 | 有 `case-manifest.json` | `case verify`、`case report`、`case verify-report`。两份瞬态归档用 `case step-compare` |
 | 有网格和工况配置，或有 `run-manifest.json` | [网格配置与执行](references/execution.md)、[配置式运行的分析和复核](references/analysis.md) |
 | 参数研究、失败诊断和预测复核 | [批量与分析](references/batch.md)。规划或推荐参数不触发新的求解 |
 
-具体查询、CSV 导出、流向和对照判读见[离线查询与排错](references/observations.md)。普通查询只读取所需数据。需要正式文件身份时使用 `case inspect` 或 `case probe --strict`。不把快速查询当成几何核验。只有用户需要全场统计、绘图或逐面数据时才生成相应明细。多个量需在同一面上对齐时用 `--face-wide`。
+具体查询、CSV 导出、流向和对照判读见[离线查询与排错](references/observations.md)。普通查询只读取所需数据。抽样不会改变求解或原始数据。注意全程是否超标，缺测处保留空白。需要正式文件身份时使用 `case inspect` 或 `case probe --strict`。不把快速查询当成几何核验。只有用户需要全场统计、绘图或逐面数据时才生成相应明细。多个量需在同一面上对齐时用 `--face-wide`。
 
 ## 运算边界
 

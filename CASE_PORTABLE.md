@@ -23,34 +23,40 @@ $pair = @('--case', '.\model.cas.h5', '--data', '.\model.dat.h5')
 
 `case log` 默认查末尾 4 MiB。可加 `--full --output .\new-log --plots` 查看全程表格与最近的残差曲线。`case probe` 默认快速查询，加 `--strict` 或写入结果时完整核对输入。`case step-compare` 只接受两份受管瞬态归档。具体判读见[离线查询与排错](fluent-auto-cfd/references/observations.md)。
 
-## 有练习包时的示例
+## 保护已有算例并计算
 
-如果另有练习包，先将练习压缩包解开，把下面的 `D:\CFD\Practice` 改成自己的目录。输入必须来自可信来源。哈希用于检查后续变化，不能证明来源可信。计算、计划、报告均使用新的目录。
+下例用于已有瞬态 Case/Data。将目录替换成实际路径。没有配套 Data 时省略对应参数，按算例选择初始化。旧式文件也可以用 `case inspect` 读取。来源不明的 UDF 应先检查。
 
 ```powershell
-$sample = 'D:\CFD\Practice\02-transient'
-$cas = Join-Path $sample 'mode2.cas.h5'
-$dat = Join-Path $sample 'mode2.dat.h5'
-$files = @('--case', $cas, '--data', $dat, '--sha256',
-    (Get-FileHash -LiteralPath $cas).Hash, '--data-sha256',
-    (Get-FileHash -LiteralPath $dat).Hash)
-$settings = @('--auto-time', '--cores', '2', '--inner', '30', '--checkpoint', '8')
-& $cli case inspect @files --fields
+$files = @('--case', 'D:\CFD\model.cas.h5', '--data', 'D:\CFD\model.dat.h5')
+$settings = @('--auto-time', '--cores', 'auto')
+& $cli case inspect @files
 & $cli case preflight @files @settings --out-root D:\CFD
 & $cli case plan @files @settings --output D:\CFD\plan01
 ```
 
-复核预检和计划。该练习期望从 0.032 s 推进至 0.048 s。自动时间会识别算例当前生效的终点或步数，并在限值内调节步长。缺少有效终点时会标记短试算，不能据此判断物理过程结束。可用 `--duration` 指定新增秒数，或用 `--min-dt`、`--max-dt` 限制步长。稳态算例改用 `--iterations 100 --adaptive` 等数值选项。已有瞬态流动沸腾算例可在复核模型、相序、源项与材料后使用 `--boiling`，不得将本练习的单相文件用于沸腾验证。
+稳态改用 `$settings = @('--mode','steady','--iterations','100','--adaptive','--cores','auto')`。已有瞬态流动沸腾算例需复核模型、相序和材料后附加 `--boiling`。瞬态的 `plan.auto_time` 标明起点、目标和时间步来源。`trial` 为短试算，`limited` 表示只覆盖部分目标。可用 `--duration` 指定新增秒数，或用 `--dt`、`--min-dt`、`--max-dt` 设置名义步长及上下限。
+
+预检可用、核对计划后才执行求解。每次使用新目录。
 
 ```powershell
 & $cli case solve @files @settings --output D:\CFD\run01
-if ($LASTEXITCODE -ne 0) { throw '请先检查上一步诊断' }
-& $cli case verify D:\CFD\run01
-& $cli case report D:\CFD\run01 --output D:\CFD\report01 --plots --cell-csv
-& $cli case verify-report D:\CFD\report01 --archive D:\CFD\run01
 ```
 
-实际运行时，另开一个终端用 `AutoCFD.exe case status D:\CFD\run01` 查询。`case pause` 在下一个报告边界保存退出。确认状态为 `paused` 后使用 `case resume D:\CFD\run01 --output D:\CFD\run02` 续算到新目录。`case stop` 丢弃当前未保存段。命令行工作流实行串行保护，主机上已有其他 Fluent 会话时会拒绝启动，不会结束其他作业。使用 `case diagnose` 检查异常。脚本应同时核对退出码、JSON 中的运行状态、实际终点与质量判据。
+另开 PowerShell 用 `case status` 查询。`case pause` 在报告边界保存退出，状态为 `paused` 后可用 `case resume D:\CFD\run01 --output D:\CFD\run02` 续算。用 `case stop` 放弃未保存段。主机有其他 Fluent 会话时受管命令行作业拒绝启动。异常时查 `case diagnose`。
+
+## 离线查看保存结果
+
+```powershell
+$run = 'D:\CFD\run01'
+& $cli case verify $run
+& $cli case report $run --output D:\CFD\report01 --plots
+& $cli case verify-report D:\CFD\report01 --archive $run
+& $cli case workbook $run --every 5 --output D:\CFD\tables01
+& $cli case history $run --zone $zone --field $field --output D:\CFD\trend01
+```
+
+`$zone` 和 `$field` 使用 `case probe` 查到的实际名称。报告和趋势目录各有 `index.html`。工作簿为 `monitors.xlsx`，示例按每 5 个实际物理步或稳态迭代抽取并保留末点，原始记录不变。检查结果状态、实际终点和各项物理判据。`review_required` 仍需复核。
 
 ## 复核 VOF 回流和 Lee 传质
 
