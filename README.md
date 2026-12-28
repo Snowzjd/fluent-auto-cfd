@@ -10,6 +10,8 @@ For a transient Case, `--auto-time` reads supported V221 fixed-step settings, ac
 
 ## Installation
 
+The local handoff includes a per-user installer and a Windows x64 portable archive. Extract the handoff first. Leave `Windows/WorkflowSetup.exe` beside the matching ZIP and open the installer, or extract the ZIP into a new folder. Open `Open-Workflow.cmd` in the installed or portable directory. See the [Chinese development and build notes](DEVELOPMENT.md) for setup, verification and redistribution steps.
+
 For existing Case files, the [Windows x64 console ZIP](CASE_PORTABLE.md) runs `discover` and the full `case` group without a separate Python or desktop installation. Extract the entire archive, keep the runtime directory with the executable and run `.\AutoCFD.exe case --help`. The source checkout below includes all original mesh, study and batch commands.
 
 To rebuild the offline kit on Windows x64, use a clean Python 3.12 environment with the dependencies in `requirements-case-build.txt`. Run from the repository root, using a fresh build path. The second command combines your matching console ZIP, the verified Skill installer, the Skill archive and the Chinese quick start.

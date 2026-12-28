@@ -135,6 +135,8 @@ def build(portable: Path, out: Path) -> Path:
             ):
                 add("Skill/" + item.name, item.read_bytes())
             add(GUIDE, guide)
+            opener = (ROOT / "tools/Open-Workflow.cmd").read_text(encoding="ascii")
+            add("Open-Workflow.cmd", opener.replace("\n", "\r\n").encode("ascii"))
             add(
                 "SHA256SUMS.txt",
                 "".join(f"{checksums[k]}  {k}\n" for k in sorted(checksums)).encode(

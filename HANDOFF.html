@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>从这里开始 · Fluent Auto CFD @@VERSION@@</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#133042;--teal:#006a5e;--soft:#e3f5f0;--line:#d7e3e7;--sub:#466170}
+body{margin:0;background:#f3f7f7;color:var(--ink);font:16px/1.68 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1030px;margin:auto;padding:30px 20px 42px}
+header,section{border-radius:14px;padding:27px 32px}
+header{background:var(--ink);color:white;display:flex;align-items:center;justify-content:space-between;gap:16px}
+header p{color:#cae2e8;margin:7px 0 0}header .kicker{font:bold 13px/1.4 "Segoe UI",sans-serif;color:#96e2cc;letter-spacing:1.4px}
+header a{background:#9fe7cd;color:#103d38;display:inline-block;border-radius:7px;padding:10px 18px;text-decoration:none;white-space:nowrap}
+h1,h2,h3,p{margin:0}h1{font-size:32px;line-height:1.34;margin-top:10px}h2{font-size:21px;line-height:1.4}h3{font-size:16px}
+section{margin-top:16px;border:1px solid var(--line);background:white}
+a{color:var(--teal);font-weight:650;text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:#084ca2}a:focus-visible,summary:focus-visible{outline:3px solid #b89515;outline-offset:3px}
+ol{padding:0;margin:20px 0 12px;list-style:none;display:grid;gap:22px;grid-template-columns:repeat(3,minmax(0,1fr))}
+ol b{display:block;color:var(--teal);font-size:14px;margin-bottom:3px}
+ol p{margin-top:6px;color:var(--sub);font-size:15px}
+code{background:#edf2f4;padding:1px 4px;border-radius:3px;overflow-wrap:anywhere;font:14px/1.5 Consolas,monospace}
+.tip{padding:12px 15px;background:var(--soft);border-radius:7px;color:#214e47;font-size:15px}
+details{border-top:1px solid var(--line);margin-top:16px;padding-top:11px}
+summary{cursor:pointer;color:var(--teal);font-weight:650}
+details p,details pre{margin-top:9px}pre{background:#eef3f5;padding:13px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px}
+pre code{padding:0;font-size:14px}dl{display:grid;grid-template-columns:165px 1fr;gap:9px 15px;margin:15px 0 0}dt,dd{margin:0}dd{color:var(--sub)}
+.evidence{display:flex;gap:10px 36px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:20px;color:var(--sub)}
+.evidence strong{font-size:20px;color:var(--ink)}footer{margin-top:16px;font-size:14px;color:var(--sub)}
+@media(max-width:760px){header{display:block}header a{margin-top:18px}ol,dl{grid-template-columns:1fr;gap:10px}dt{margin-top:6px}main{padding:12px}header,section{padding:20px}h1{font-size:26px}code{font-size:13px}}
+@media print{body{background:white}main{padding:0}header{background:white}header,header p,header .kicker{color:#123}section,li,details{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><div><div class="kicker">FLUENT AUTO CFD &nbsp; / &nbsp; @@VERSION@@</div>
+<h1>独立工作流 · 从这里开始</h1>
+<p>从已有算例开始，检查输入、规划求解、监看计算并离线出图。</p></div>
+<a href="使用说明.html">打开中文使用说明 →</a></header>
+<section>
+<h2>在 Windows x64 上使用</h2>
+<ol>
+<li><b>01</b><h3>先完整解压总包</h3><p>进入 <code>Windows</code> 文件夹，双击 <code>WorkflowSetup.exe</code>。保留旁边的 ZIP 文件。安装器使用当前用户的目录。</p></li>
+<li><b>02</b><h3>打开安装目录</h3><p>完成后点「打开安装目录」，双击 <code>Open-Workflow.cmd</code>。看到版本号 @@VERSION@@ 后，在这个窗口执行命令。</p></li>
+<li><b>03</b><h3>用自己的数据开始</h3><p>从<a href="使用说明.html#read">检查文件</a>开始。已有保存场或监测表，可直接用<a href="使用说明.html#plots">出图命令生成器</a>选择字段和输出目录。</p></li>
+</ol>
+<p class="tip">也可以直接解压 <code>Windows</code> 下的便携 ZIP，打开其中的 <code>FluentAutoCFD</code> 文件夹，从第二步开始。离线分析无需 Python、AI、Fluent 或 Excel。实际求解需要本机的 Fluent 和有效许可。</p>
+<details><summary>安装目录、更新与卸载</summary>
+<p>默认目录为 <code>%LOCALAPPDATA%\FluentAutoCFD\Workflow\@@VERSION@@</code>。安装器需要 Windows x64 和 .NET Framework 4.8，未附发行商数字签名。已有目录只做校验。请将计算输出放在单独的工作目录，更新使用新目录。</p>
+<p>安装器不改系统 PATH、注册表或原有 Skill。卸载时先确认工作流已退出，移走自行保存的结果，再删除对应版本的安装目录。单独安装的项目级 Skill 另行管理。</p></details>
+<details><summary>安装可选的项目级 Skill</summary>
+<p>完整 Python 工作流还支持建模、批量工况和扩展后处理。在本总包所在目录或安装后的工作流目录打开 PowerShell。先改为自己的项目路径。请用 64 位 Python 3.12，依赖安装详见<a href="使用说明.html#skill">项目级安装说明</a>。</p>
+<pre><code>$skills = 'D:\CFD\my-project\.agents\skills'
+python -I -B -S .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-@@VERSION@@.zip --skills-dir $skills</code></pre></details>
+</section>
+<section>
+<h2>完整源码与开发记录</h2>
+<dl>
+<dt><a href="source/">source 目录</a></dt><dd>@@FILES@@ 个受版本控制的文件，含源码、测试、构建工具、依赖清单、说明和许可。</dd>
+<dt><a href="开发记录.md">开发记录</a></dt><dd>各轮变更、设计取舍、适用范围、复现测试与重新打包方法。</dd>
+<dt><a href="提交记录.csv">提交记录</a></dt><dd>按时间顺序整理的 @@COMMITS@@ 次提交。<code>Git</code> 目录保存可离线还原的完整分支。</dd>
+<dt><a href="验证记录.json">验证记录</a></dt><dd>自动化测试、Windows 与 Python 两种入口的对照和保存场复核。详见<a href="source/fluent-auto-cfd/references/existing-case-validation.md">工程验证范围</a>。</dd>
+<dt><a href="SHA256SUMS.txt">SHA-256 清单</a></dt><dd>逐文件核对总包内容。根目录的使用说明、开发记录和 Skill 安装器都与源代码中的对应文件一致。</dd>
+</dl>
+<div class="evidence"><span><strong>@@PASSED@@</strong> 项测试通过</span><span><strong>@@SKIPPED@@</strong> 项跳过</span><span><strong>@@TASKS@@</strong> 组双入口对照</span><span><strong>@@ARTIFACTS@@</strong> 个输出文件一致</span></div>
+<details><summary>在本机还原 Git 分支</summary>
+<p>在包含 <code>Git</code> 和 <code>source</code> 的目录中执行。请使用一个新的目标目录。整个过程使用本地文件。</p>
+<pre><code>git clone -c core.autocrlf=false -b feature/skill-core .\Git\fluent-auto-cfd-@@VERSION@@.bundle .\workflow-dev
+git -C .\workflow-dev fsck --full --strict
+git -C .\workflow-dev rev-parse HEAD</code></pre>
+<p>本次提交为 <code>@@REV@@</code>。</p></details>
+</section>
+<footer>独立工作流包含命令行和可选 Skill。桌面平台另行交付。已验证的原生求解器版本为 Fluent 2022 R1 Build 10213。离线复核使用既有保存场，不能代替新的求解或工程验收。</footer>
+</main></body></html>

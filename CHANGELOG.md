@@ -1,5 +1,6 @@
 # Fluent Auto CFD v0.5.1
 
+- Install and verify the Windows workflow per user. Offer a portable archive, direct PowerShell launcher, complete Git branch and a checked offline source handoff.
 - Measure complete native cell zones, weighted quantiles, extrema, phase volumes or planar areas, and spatial profiles. Select only out-of-band cells for smaller exports.
 - Compare two saved fields by native cell ID after checking geometry, boundary, physics and phase identities. Preserve both inputs and their signed differences.
 - Inspect section polygons in a local interactive page. Pick a cell, compare saved values on shared color scales and zoom at true aspect ratio. Inspect plot extrema and row numbers in the original data table. Check all viewer templates in the release kit.

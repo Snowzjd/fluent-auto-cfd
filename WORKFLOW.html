@@ -74,7 +74,7 @@ nav a:first-child{background:var(--mint);padding:0 10px;border-radius:5px}
 
 <section id="read">
 <h2><b>01</b>解压并检查输入</h2>
-<p>完整解压工作流压缩包，在含 <code>AutoCFD</code> 和 <code>Skill</code> 的文件夹打开 PowerShell。保留 <code>_internal</code>。控制台无需另装 Python、Excel 或 AI。只查文件和归档时无需 Fluent。</p>
+<p>安装完成或解压 Windows 便携包后，双击 <code>Open-Workflow.cmd</code>。也可以在含 <code>AutoCFD</code> 和 <code>Skill</code> 的文件夹打开 PowerShell。保留 <code>_internal</code>。控制台无需另装 Python、Excel 或 AI。只查文件和归档时无需 Fluent。</p>
 <p><strong>只想出图或导出 Excel，直接用<a href="#plots">离线命令生成器</a>。</strong> 准备计算则按 01 至 05 依次操作，改成实际目录和文件名。示例默认在同一 PowerShell 会话执行。</p>
 <pre>&#36;cli = '.\AutoCFD\AutoCFD.exe'
 &amp; $cli --version
@@ -134,7 +134,7 @@ $run = "$root\run01"
 
 <section id="watch">
 <h2><b>04</b>监看、暂停与续算</h2>
-<p>启动后另开 PowerShell，进入同一解压目录。下方用独立监看目录记录样本，打开 <code>watch01\index.html</code> 看残差、物理时刻、步长、CPU 和内存。实时观测可能回退，以已保存点为准。</p>
+<p>启动后再双击一次 <code>Open-Workflow.cmd</code>，另开一个 PowerShell 窗口。下方用独立监看目录记录样本，打开 <code>watch01\index.html</code> 看残差、物理时刻、步长、CPU 和内存。实时观测可能回退，以已保存点为准。</p>
 <pre>.\AutoCFD\AutoCFD.exe case status 'D:\CFD\run01' --watch --dashboard 'D:\CFD\watch01'</pre>
 <p class="tip">在观察终端按 Ctrl+C 只结束观察。去掉 <code>--watch --dashboard 目录</code> 可查询一次。心跳过期时核对实际作业状态。用 <code>case diagnose</code> 检查异常。</p>
 <details><summary>暂停保存，调整目标时刻或步长后再继续</summary>
@@ -183,7 +183,7 @@ $result.index</pre>
 </section>
 <section id="plots" hidden>
 <h2><b>出图</b>生成一条离线命令</h2>
-<p class="tip">在解压后的 <code>FluentAutoCFD</code> 文件夹中打开 PowerShell，按实际情况填写下方内容，再复制命令执行。此页只生成文字，不读取文件或联网。所有输出放在新目录。</p>
+<p class="tip">在工作流目录双击 <code>Open-Workflow.cmd</code>。按实际情况填写下方内容，再复制命令到打开的 PowerShell 窗口执行。此页只生成文字，不读取文件或联网。所有输出放在新目录。</p>
 <div class="edit">
 <label class="wide">要完成的操作
 <select id="task">

@@ -62,6 +62,9 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
             z.read(kit.PREFIX + "Skill/build_skill.py")
             == (kit.ROOT / "tools/build_skill.py").read_bytes()
         )
+        opener = z.read(kit.PREFIX + "Open-Workflow.cmd")
+        assert opener.replace(b"\r\n", b"\n") == (kit.ROOT / "tools/Open-Workflow.cmd").read_bytes()
+        assert b"\r\n" in opener and b"ExecutionPolicy" not in opener
         skill = kit.PREFIX + f"Skill/fluent-auto-cfd-{kit.VERSION}.zip"
         assert z.read(skill + ".sha256").startswith(
             hashlib.sha256(z.read(skill)).hexdigest().encode()
