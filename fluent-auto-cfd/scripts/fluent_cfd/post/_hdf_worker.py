@@ -197,8 +197,11 @@ class _Reader:
                  "Ambiguous CFF zone inventory")
         end = 0
         for lo, hi in sorted(zip(columns["minId"], columns["maxId"])):
-            _require(lo == end+1 and lo <= hi <= (_MAX_CELLS if cells else _LIMIT),
-                     "Invalid or discontinuous CFF zone ranges")
+            _require(lo == end+1 and lo <= hi, "Invalid or discontinuous CFF zone ranges")
+            maximum = _MAX_CELLS if cells else _LIMIT
+            role = "cells" if cells else "faces"
+            _require(hi <= maximum, f"This qualified reader supports up to {maximum:,} {role}, got {hi:,}. "
+                     "For independent CFF statistics use case cells with the original Case/Data pair.")
             end = hi
         if cells:
             _require(len(names) == 3 and set(columns["dimension"]) == {3} and set(columns["zoneType"]) == {1}

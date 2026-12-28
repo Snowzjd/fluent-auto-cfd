@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from . import cloud, section
+from .distributions import distribution as distribution
 from .figure_export import save_figure
 
 _MORE = {
@@ -61,37 +62,6 @@ def projection(vertices, counts, ids):
     }
 
 
-def distribution(values, measure):
-    """Empirical quantiles of native faces weighted by length or area, no interpolation."""
-    order = np.argsort(values, kind="stable")
-    x = values[order]
-    head = np.r_[0, np.flatnonzero(x[1:] != x[:-1]) + 1]
-    levels = x[head]
-    sorted_measure = np.asarray(measure[order], dtype=np.float64)
-    total = math.fsum(sorted_measure)
-    cdf = np.cumsum(np.add.reduceat(sorted_measure, head)) / total
-    np.minimum(cdf, 1.0, out=cdf)
-    cdf[-1] = 1.0
-    # Cumulative addition can skip an exact boundary after thousands of
-    # equal-area faces. Recheck only ambiguous prefixes by compensated sums.
-    margin = (len(values) + 4) * math.ulp(1.0)
-    ends = np.r_[head[1:], len(values)]
-    q = {}
-    for p in (5, 50, 95):
-        fraction = p / 100
-        lo, hi = np.searchsorted(cdf, [fraction - margin, fraction + margin])
-        hi = min(hi, len(levels) - 1)
-        while lo < hi:
-            mid = (lo + hi) // 2
-            prefix = math.fsum(sorted_measure[: ends[mid]]) / total
-            if prefix >= fraction - 2 * math.ulp(fraction):
-                hi = mid
-            else:
-                lo = mid + 1
-        q[f"p{p:02d}"] = float(levels[lo])
-    return q, levels, cdf
-
-
 def _base(title, note, width=11.9, height=5.6):
     fig = Figure(figsize=(width, height), dpi=132, facecolor="white")
     FigureCanvasAgg(fig)
@@ -118,8 +88,24 @@ def _axes(ax):
         spine.set_visible(False)
 
 
-def empirical(root, name, x, cdf, q, title, unit, note, dim):
-    measure = "Area" if dim == 3 else "Length"
+def _cdf_vertices(x, cdf, q, resolution=4096):
+    # Keep both sides of large jumps, wide plateaus and the exact displayed
+    # quantiles. Unretained stretches span <1 bin on BOTH normalized axes.
+    if len(x) <= 4 * resolution:
+        return x, cdf
+    dx = np.diff(((x - x[0]) / (x[-1] - x[0]) * resolution).astype(int))
+    dy = np.diff((cdf * resolution).astype(int))
+    boundaries = np.flatnonzero((dx != 0) | (dy != 0))
+    important = np.searchsorted(x, list(q.values()))
+    keep = np.unique(np.r_[0, boundaries, boundaries + 1, important, len(x) - 1])
+    return x[keep], cdf[keep]
+
+
+def empirical(root, name, x, cdf, q, title, unit, note, dim, *, weight=None):
+    measure = weight or ("Area" if dim == 3 else "Length")
+    if len(x) > 16384 and x[0] != x[-1]:
+        x, cdf = _cdf_vertices(x, cdf, q)
+        note += " Dense curve reduced for display only."
     fig = _base(f"{title}   /   {measure}-weighted distribution", note)
     ax = fig.add_axes([0.084, 0.15, 0.873, 0.529])
     _axes(ax)
@@ -129,8 +115,7 @@ def empirical(root, name, x, cdf, q, title, unit, note, dim):
     ax.set_ylabel(f"{measure} at or below value [%]", color=INK, labelpad=8)
     ax.set_ylim(-3, 103)
     ax.set_yticks([0, 25, 50, 75, 100])
-    # Display one jump per actual measured level. Keep both sides of each
-    # vertical jump in the vector copy. Narrow plateaus are not smoothed away.
+    # Quantile labels always use the complete weighted distribution.
     if x[0] == x[-1] or x[-1] - x[0] <= 32 * math.ulp(max(abs(x[0]), abs(x[-1]))):
         ax.plot([0, 0], [0, 100], lw=2, color="#00796c")
         ax.set_xticks([0], [f"{x[0]:.9g}"])

@@ -302,6 +302,67 @@ def register(actions):
     target.add_argument("--verify", type=Path, help="reproduce with the same inputs and settings")
     face.add_argument("--faces-sha256", help="trusted faces.json digest for --verify")
 
+    cells = subs.add_parser(
+        "cells", help="measure whole cell zones, spatial bins and optional same-mesh differences"
+    )
+    _source(cells)
+    _figure_args(cells)
+    cells.add_argument("--zone", action="append", default=[], help="one or more cell zones by exact name")
+    cells.add_argument("--field", action="append", default=[], help="one or more saved cell fields")
+    cells.add_argument("--phase", help="saved phase name or supported alias, default phase-1")
+    cells.add_argument(
+        "--axis",
+        choices=("x", "y", "z"),
+        action="append",
+        default=[],
+        help="profile by cell centroid position, repeatable",
+    )
+    cells.add_argument(
+        "--bins", type=int, help="equal-width bins over the mesh extent, default 32 on each requested axis"
+    )
+    cells.add_argument(
+        "--bounds",
+        nargs=2,
+        type=float,
+        metavar=("LOW", "HIGH"),
+        help="quantify measured amounts outside an inclusive band, for one field",
+    )
+    cells.add_argument(
+        "--reference",
+        nargs=2,
+        type=Path,
+        metavar=("CASE", "DATA"),
+        help="report current minus reference on an identical mesh and model",
+    )
+    cells.add_argument("--reference-sha256", nargs=2, metavar=("CASE_HASH", "DATA_HASH"))
+    cells.add_argument(
+        "--no-plots",
+        action="store_false",
+        dest="plots",
+        help="write only related statistics, tables and HTML",
+    )
+    detail = cells.add_mutually_exclusive_group()
+    detail.add_argument(
+        "--csv", action="store_true", help="include native cell IDs, centroids, measures and field values"
+    )
+    detail.add_argument(
+        "--exceptions",
+        action="store_true",
+        help="include only cells outside --bounds in detailed CSV files",
+    )
+    target = cells.add_mutually_exclusive_group(required=True)
+    target.add_argument(
+        "--list-fields",
+        action="store_true",
+        help="list saved fields by zone and phase without reading geometry",
+    )
+    target.add_argument("--output", type=Path, help="new export folder for statistics and profiles")
+    target.add_argument("--verify", type=Path, help="replay an export with the same files and selections")
+    cells.add_argument("--cells-sha256", help="trusted digest of cells.json used with --verify")
+    cells.add_argument(
+        "--strict", action="store_true", help="exit 1 for values outside bounds or needing review"
+    )
+
     plane = subs.add_parser("slice", help="inspect CFF cell fields or render native 2-D and 3-D sections")
     _source(plane)
     _figure_args(plane)
@@ -657,6 +718,10 @@ def invoke(args, *, on_run=None):
             sha256_data=args.sha256_data,
             allow_renamed=args.allow_renamed_pair,
         )
+    if action == "cells":
+        from .cell_zones import run as export_cells
+
+        return export_cells(args)
     if action == "slice":
         from .slices import run as export_slices
 
