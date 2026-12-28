@@ -142,6 +142,8 @@ def build(out: Path):
         "matplotlib.backends.backend_pdf",
         "--add-data",
         str(APP / "scripts/fluent_cfd/casework/face_view.html") + os.pathsep + "fluent_cfd/casework",
+        "--add-data",
+        str(APP / "scripts/fluent_cfd/casework/section_view.html") + os.pathsep + "fluent_cfd/casework",
     ]
     for mod in (
         "PySide6",

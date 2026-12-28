@@ -12,7 +12,7 @@ import numpy as np
 from ..results import document
 from . import (
     caseio,
-    cell_outputs,
+    cell_report,
     cell_stats,
     field_pair,
     fields,
@@ -180,18 +180,18 @@ def _analyze(root, meta, reader, reference, zone, active, integrals, idx, output
         outputs.summary(zone, item)
         base = f"{prefix}-{key}"
         if options["figure_export"]:
-            item["images"].append(cell_outputs.distribution(root, base, meta, zone, item, levels, cdf))
+            item["images"].append(cell_report.distribution(root, base, meta, zone, item, levels, cdf))
         for axis, group in profiles.items():
             curve = cell_stats.profile(values, weight, group)
             item["profiles"].append({"axis": axis, "occupied": int(np.count_nonzero(group["count"]))})
             outputs.profile(zone, item, axis, group, curve)
             if options["figure_export"]:
                 item["images"].append(
-                    cell_outputs.plot_profile(root, base, meta, zone, item, axis, group, curve)
+                    cell_report.plot_profile(root, base, meta, zone, item, axis, group, curve)
                 )
     if details:
         file = prefix + "-cells.csv"
-        record["detailed_rows"] = cell_outputs.detail(
+        record["detailed_rows"] = cell_report.detail(
             root / file, options, weight, center, zone.lo + 1, details
         )
         record["csv"] = file
@@ -233,7 +233,7 @@ def _build(root, args, bundle, options):
         }
         if options["figure_export"]:
             stack.enter_context(export_options(**options["figure_export"]))
-        outputs = cell_outputs.Tables(stack, root, meta)
+        outputs = cell_report.Tables(stack, root, meta)
         for z in zones:
             if not any(z.id in ids for ids in active.values()):
                 continue
@@ -251,7 +251,7 @@ def _build(root, args, bundle, options):
             meta["zones"].append(record)
     warnings = any(f["warnings"] for z in meta["zones"] for f in z["fields"])
     meta["status"] = "review_required" if warnings else "measured"
-    cell_outputs.html(root / "index.html", meta)
+    cell_report.html(root / "index.html", meta)
     meta["files"] = {p.name: signature(p) for p in sorted(root.iterdir())}
     document(root / _RECEIPT, meta)
     return meta

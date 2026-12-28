@@ -78,6 +78,7 @@ ASSETS = {
     "templates/water-aluminum.yaml",
     "scripts/fluent_cfd/post/cell_map.html",
     "scripts/fluent_cfd/casework/face_view.html",
+    "scripts/fluent_cfd/casework/section_view.html",
 }
 # Entry points and dynamic workers may be loaded by path rather than by import.
 REQUIRED = (
@@ -88,7 +89,7 @@ REQUIRED = (
         "scripts/auto_cfd_case.py",
         "scripts/check_env.py",
         "scripts/fluent_cfd/casework/catalog.py",
-        "scripts/fluent_cfd/casework/cell_outputs.py",
+        "scripts/fluent_cfd/casework/cell_report.py",
         "scripts/fluent_cfd/casework/cell_stats.py",
         "scripts/fluent_cfd/casework/cell_zones.py",
         "scripts/fluent_cfd/casework/distributions.py",
@@ -96,6 +97,7 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/cloud.py",
         "scripts/fluent_cfd/casework/figure_export.py",
         "scripts/fluent_cfd/casework/face_view.py",
+        "scripts/fluent_cfd/casework/section_view.py",
         "scripts/fluent_cfd/casework/face_maps.py",
         "scripts/fluent_cfd/casework/face_plots.py",
         "scripts/fluent_cfd/casework/frames.py",

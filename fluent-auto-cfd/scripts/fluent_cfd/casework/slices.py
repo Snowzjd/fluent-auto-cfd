@@ -56,6 +56,7 @@ def _settings(args):
             or args.axis != "auto"
             or args.limits
             or args.slice_sha256
+            or args.viewer
             or args.reference
             or args.reference_sha256
             or args.dpi is not None
@@ -76,6 +77,8 @@ def _settings(args):
         )
     if not keys and not args.streamlines:
         raise ValueError("Choose at least one --field or --streamlines. See --list-fields")
+    if args.viewer and not args.plots:
+        raise ValueError("--viewer requires plotting")
     if args.overlay and (args.streamlines or not args.plots):
         raise ValueError("--overlay requires plots and replaces the separate --streamlines image")
     if args.velocity_phase is not None and (not args.overlay or not args.velocity_phase):
@@ -113,6 +116,7 @@ def _settings(args):
         "range": args.limits,
         "csv": args.csv,
         **({"comparison": True} if args.reference else {}),
+        **({"viewer": True} if args.viewer else {}),
     }
 
 
@@ -438,6 +442,23 @@ def _build(root, case, data, bundle, options, args):
                 )
             if cells:
                 _cells(cells, i, cut, zones, details, areas, centers)
+            viewer = None
+            if options.get("viewer"):
+                from . import section_view
+
+                viewer = f"plane-{i:03d}-view.html"
+                section_view.write(
+                    root / viewer,
+                    cut,
+                    zones,
+                    areas,
+                    centers,
+                    details,
+                    options,
+                    domain,
+                    field_pair.clock(bundle),
+                    reference,
+                )
             del details
             if options["streamlines"] or velocity or (options["profiles"] and options["plots"]):
                 cut["neighbors"] = section.neighbors(arrays, cut)
@@ -472,6 +493,7 @@ def _build(root, case, data, bundle, options, args):
                     "position_m": point,
                     "polygons": len(areas),
                     "unique_cells": len(np.unique(cut["cell_indices"])),
+                    **({"viewer": viewer} if viewer else {}),
                     "summary": rows,
                     "images": images,
                     "profiles": lines,
@@ -604,6 +626,10 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
             )
             emit(f"<article><h2>{entry['section']:02d}　{where}</h2>")
             emit(f"<p>{entry['unique_cells']:,} 个原生单元 · {entry['polygons']:,} 个截面多边形</p>")
+            if "viewer" in entry:
+                emit(
+                    f'<p><a href="{entry["viewer"]}">交互查看截面 · 定位单元、切换字段和等比例缩放</a></p>'
+                )
             for warning in entry["warnings"]:
                 emit(f'<p class="warn">{escape(warning)}</p>')
             table([row for row in entry["summary"] if row["scope"] == "combined"])
@@ -644,7 +670,7 @@ def run(args):
     if not (case.name.lower().endswith(".cas.h5") and data.name.lower().endswith(".dat.h5")):
         raise ValueError("Use a .cas.h5 and .dat.h5 pair for sections")
     stamps = probe._stamp(case), probe._stamp(data)
-    strict = bool(options or args.sha256_case or args.sha256_data)
+    strict = bool(options or args.strict or args.sha256_case or args.sha256_data)
     if strict:
         bundle = caseio.inspect(
             case,
@@ -709,6 +735,7 @@ def run(args):
         "sections": [
             {k: r[k] for k in ("axis", "position_m", "unique_cells", "warnings")}
             | {
+                **({"viewer": r["viewer"]} if "viewer" in r else {}),
                 "images": len(r["images"])
                 + sum("file" in metric for profile in r["profiles"] for metric in profile["summary"]),
                 "profiles": r["profiles"],

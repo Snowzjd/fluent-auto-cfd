@@ -420,6 +420,11 @@ def register(actions):
         help="fixed color limits for one quantity",
     )
     plane.add_argument(
+        "--viewer",
+        action="store_true",
+        help="add offline native cell picking and true-scale zoom per plane",
+    )
+    plane.add_argument(
         "--csv",
         action="store_true",
         help="save per-polygon centroids, areas, native cell IDs and selected values",
@@ -431,7 +436,11 @@ def register(actions):
     target.add_argument("--output", type=Path, help="new report directory")
     target.add_argument("--verify", type=Path, help="regenerate a report using the same pair and selectors")
     plane.add_argument("--slice-sha256", help="trusted SHA-256 of slice.json for --verify")
-    plane.add_argument("--strict", action="store_true", help="return 1 for findings requiring review")
+    plane.add_argument(
+        "--strict",
+        action="store_true",
+        help="fully inspect --list-fields input or return 1 for findings requiring review",
+    )
     frame = subs.add_parser(
         "frames", help="compare native CFF sections over saved times with one color scale"
     )
