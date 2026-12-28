@@ -17,11 +17,18 @@ $cli = '.\AutoCFD.exe'
 & $cli case log .\run.trn
 $pair = @('--case', '.\model.cas.h5', '--data', '.\model.dat.h5')
 & $cli case probe @pair --list-fields
+& $cli case slice @pair --list-fields
+$zone = 'outlet'
+$field = 'temperature'
 & $cli case probe @pair --zone $zone --field $field --output .\new-probe --face-wide
+& $cli case faces @pair --zone $zone --field $field --viewer --distribution --output .\new-faces
+& $cli case slice @pair --field $field --format pdf --output .\new-cut
 & $cli case step-compare .\run-a .\run-b --output .\new-comparison
 ```
 
 `case log` 默认查末尾 4 MiB。可加 `--full --output .\new-log --plots` 查看全程表格与最近的残差曲线。`case probe` 默认快速查询，加 `--strict` 或写入结果时完整核对输入。`case step-compare` 只接受两份受管瞬态归档。具体判读见[离线查询与排错](fluent-auto-cfd/references/observations.md)。
+
+有完整监测表可用 `case plot <表> --list-columns` 后逐列选择 `--x`、`--y`。同一模型多次保存可用 `case catalog <目录>` 查询顺序，再用 `case history --series-dir` 或 `case frames --series-dir`。参阅[离线出图与数据复核](fluent-auto-cfd/references/field-visualization.md)选择面区、单元区、剖线、相域与流线来源。
 
 ## 保护已有算例并计算
 
@@ -32,31 +39,32 @@ $files = @('--case', 'D:\CFD\model.cas.h5', '--data', 'D:\CFD\model.dat.h5')
 $settings = @('--auto-time', '--cores', 'auto')
 & $cli case inspect @files
 & $cli case preflight @files @settings --out-root D:\CFD
-& $cli case plan @files @settings --output D:\CFD\plan01
+$plan = & $cli case plan @files @settings --dry-run --show-journal | ConvertFrom-Json
+if ($LASTEXITCODE -or !$plan.plan_sha256) { throw '请检查输入和设置' }
+$plan.plan
+$plan.journal_text
 ```
 
-稳态改用 `$settings = @('--mode','steady','--iterations','100','--adaptive','--cores','auto')`。已有瞬态流动沸腾算例需复核模型、相序和材料后附加 `--boiling`。瞬态的 `plan.auto_time` 标明起点、目标和时间步来源。`trial` 为短试算，`limited` 表示只覆盖部分目标。可用 `--duration` 指定新增秒数，或用 `--dt`、`--min-dt`、`--max-dt` 设置名义步长及上下限。
+稳态改用 `$settings = @('--mode','steady','--iterations','100','--adaptive','--cores','auto')`。已有瞬态流动沸腾算例需复核模型、相序和材料后附加 `--boiling`。瞬态的 `plan.auto_time` 标明起点、目标和时间步来源。`trial` 为短试算，`limited` 表示只覆盖部分目标。可用 `--duration` 指定新增秒数，或 `--end-time` 指定目标绝对物理时刻。用 `--dt`、`--min-dt`、`--max-dt` 设置名义步长及上下限。
 
 预检可用、核对计划后才执行求解。每次使用新目录。
 
 ```powershell
-& $cli case solve @files @settings --output D:\CFD\run01
+& $cli case solve @files @settings --plan-sha256 $plan.plan_sha256 --output D:\CFD\run01
 ```
 
-另开 PowerShell 用 `case status` 查询。`case pause` 在报告边界保存退出，状态为 `paused` 后可用 `case resume D:\CFD\run01 --output D:\CFD\run02` 续算。用 `case stop` 放弃未保存段。主机有其他 Fluent 会话时受管命令行作业拒绝启动。异常时查 `case diagnose`。
+另开 PowerShell 用 `case status D:\CFD\run01 --watch --dashboard D:\CFD\watch01` 监看，打开 `watch01\index.html`。`case pause` 在报告边界保存退出，状态为 `paused` 后可用 `case resume D:\CFD\run01 --output D:\CFD\run02` 续算。瞬态可先用 `case resume D:\CFD\run01 --dry-run --show-journal` 预览，追加 `--duration` 或 `--end-time` 以及 `--dt` 修改下一段，执行时保留同一设置与计划摘要。用 `case verify D:\CFD\run02 --parent D:\CFD\run01` 核查续算来源。仅在确认放弃未保存段后用 `case stop`。主机有其他 Fluent 会话时受管命令行作业拒绝启动。异常时查 `case diagnose`。
 
 ## 离线查看保存结果
 
 ```powershell
 $run = 'D:\CFD\run01'
 & $cli case verify $run
-& $cli case report $run --output D:\CFD\report01 --plots
-& $cli case verify-report D:\CFD\report01 --archive $run
-& $cli case workbook $run --every 5 --output D:\CFD\tables01
-& $cli case history $run --zone $zone --field $field --output D:\CFD\trend01
+& $cli case review $run --every 5 --statistics --output D:\CFD\review01
+& $cli case review $run --verify D:\CFD\review01
 ```
 
-`$zone` 和 `$field` 使用 `case probe` 查到的实际名称。报告和趋势目录各有 `index.html`。工作簿为 `monitors.xlsx`，示例按每 5 个实际物理步或稳态迭代抽取并保留末点，原始记录不变。检查结果状态、实际终点和各项物理判据。`review_required` 仍需复核。
+打开 `review01\index.html`。报告位于 `report`，工作簿为 `workbook\monitors.xlsx`，按每 5 个实际物理步或稳态迭代抽取并保留末点，统计取抽样前的记录。瞬态可改为 `--every-seconds` 按秒抽取。追加 `--zone $zone --field $field` 同时得到保存点面区历史。检查实际终点和各项物理判据。`review_required` 仍需复核。
 
 ## 复核 VOF 回流和 Lee 传质
 

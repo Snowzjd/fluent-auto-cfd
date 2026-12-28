@@ -2,6 +2,8 @@
 
 以下命令均不启动 Fluent、不加载 UDF、不写入输入文件。在工作区使用 PowerShell。将 `$cli` 指向此 Skill 内的 `scripts/auto_cfd.py`，将 `$py` 指向本次使用的 Python 解释器。如果用独立 Windows 控制台版，用 `& $exe case ...` 代替 `& $py -B $cli case ...`。输出选择全新目录，远离输入和归档。
 
+绘图、成组文件、统一报告目录与复核参数见[离线出图与数据复核](field-visualization.md)。已有数值表可直接用 `case plot <表> --list-columns`。有 Case/Data 区分面区 `case probe` 与体单元 `case slice` 的字段列表。
+
 ## 只有日志
 
 Python 3.12 自带标准库即可读日志和导出 CSV。需要 `--plots` 时先准备 `requirements-case.txt`。已有 CFF 的 `case probe` 只需 NumPy 和 h5py。可先分别用 `check_env.py log` 和 `check_env.py probe` 查看所需依赖。
@@ -79,6 +81,10 @@ $pair = @('--case', $cas, '--data', $dat)
 - 打开 `monitors.xlsx`。首张表列出归档状态、复核原因、全程超限点数和最大目标比。监测、面区和残差各自按行排列。按面区名称筛选可读出对应的流量、面积加权静压与质量加权静温。字段随模型和已记录的量变化，缺测值留空。多进出口时不代选压差。完整内迭代历史见 `case report` 的 `residuals.csv`。
 - 默认 `--every 1` 保留全部监测记录。以本次起始步号或迭代号为基准，每隔 N 个实际物理步或稳态迭代取达到该位置的首个实测点。稳态打印稀疏时可能跨过多个位置，同一条只输出一次。始终包含末条。步长自适应时，等步数采样的时间间隔可变。计算阶段的 `case solve --every` 是求解器报告频率，瞬态固定逐步记录。
 - 复算时用同一版工作流和相同的间隔。可信的 `--workbook-sha256` 对应 `workbook.json`。该文件内的 `xlsx_sha256` 对应工作簿本身。请另存编辑副本，保留原件供逐字节核对。
+
+- 瞬态可用 `--every-seconds 0.001` 代替 `--every N`，从重启时刻起按间隔选到达各目标的首个实测点，保留末点。时间或步数采样都不会新增求解和保存点。
+- `--statistics` 增加统计工作表。`--stats-window-s 起点 终点` 只限制统计，秒数取物理时钟。统计基于抽样前记录，同一文件中保留全程超标信息。缺测区间不参与积分。复核传回相同选择项。
+- 同时需要报告、工作簿和保存面历史时用 `case review`，可指定相同的间隔与统计。`case review <归档> --verify <导出目录>` 读取原选项，无需手填。
 
 ## 画指定面区的历史曲线
 

@@ -1,4 +1,4 @@
 interface:
   display_name: "Fluent 自动计算与复核"
-  short_description: "诊断 Fluent 日志，读取命名面数据，保护原始边界续算并复核稳态与瞬态结果"
-  default_prompt: "请用 $fluent-auto-cfd 从我提供的日志、Case/Data 或网格开始，先做最小必要的离线检查，说明可验证的结论和下一步。"
+  short_description: "检查 Fluent 工况，绘制截面与数据曲线，保护边界求解并复核稳态与瞬态结果"
+  default_prompt: "请用 $fluent-auto-cfd 从我提供的日志、监测表、Case/Data 或网格开始，先做最小必要的离线检查，说明可验证的结论和下一步。"

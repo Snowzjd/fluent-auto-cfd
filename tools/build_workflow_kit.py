@@ -30,6 +30,8 @@ RUNTIME = {
     "AutoCFD/README.md",
     "AutoCFD/THIRD-PARTY.txt",
 }
+TEMPLATE = "AutoCFD/_internal/fluent_cfd/casework/face_view.html"
+REFERENCE = "AutoCFD/fluent-auto-cfd/references/field-visualization.md"
 RUNTIME_DIRS = (
     "AutoCFD/licenses/",
     "AutoCFD/_internal/",
@@ -72,6 +74,11 @@ def _runtime_entries(portable):
         any(n.startswith(parent.lower()) for n in names) for parent in RUNTIME_DIRS
     ):
         raise ValueError("Incomplete portable build")
+    if not all(key in portable.namelist() for key in (TEMPLATE, REFERENCE)):
+        raise ValueError("Missing face viewer or plotting instructions")
+    template = ROOT / "fluent-auto-cfd/scripts/fluent_cfd/casework/face_view.html"
+    if portable.read(TEMPLATE) != template.read_bytes():
+        raise ValueError("Outdated face viewer template")
     lines = portable.read("AutoCFD/THIRD-PARTY.txt").decode("utf-8").splitlines()
     if len(lines) < 2 or lines[1] != build_skill.scripts_identity(ROOT):
         raise ValueError("Console and Skill workflow inputs differ")

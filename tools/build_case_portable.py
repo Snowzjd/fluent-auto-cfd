@@ -88,6 +88,8 @@ def notices(folder: Path, inputs: str):
         "existing-case.md",
         "existing-case-validation.md",
         "observations.md",
+        "field-visualization.md",
+        "batch.md",
         "analysis.md",
         "execution.md",
         "double-pipe.md",

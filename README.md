@@ -4,9 +4,9 @@ Local 0.5.0 branch · [快速上手](WORKFLOW.html) · [Previous public release]
 
 Run Fluent from a Windows command line, a script or an optional [Codex Skill](fluent-auto-cfd/SKILL.md). The workflow runs independently of the desktop application and requires no AI service. Choose a trusted existing Case with optional restart Data, or use the original three-domain conjugate heat transfer (CHT) mesh workflow. Native runs require your own input, Fluent installation and Solver license.
 
-The new `case` commands inspect Case metadata, create a protected journal, supervise the solve, verify checkpoints, reopen the final fields and export a local HTML report, CSV tables and PNG plots. Use `case history` to plot selected face-zone quantities across saved fields or `case workbook` to sample actual monitor points into one offline Excel file. Native tests used Fluent 2022 R1 Build 10213. Other releases require an explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
+Inspect files, preview the first journal without staging a copy, pin the plan before solving, watch live diagnostics and verify the saved result. `case review` replays a managed run once to produce a report, Excel workbook and optional face histories. The [offline plotting guide](fluent-auto-cfd/references/field-visualization.md) covers named tables, native face maps, section profiles, streamlines and synchronized saved frames. No live solver is needed for this analysis.
 
-For a transient Case, `--auto-time` reads the active duration setting on supported V221 fixed-step CFF inputs, accounts for the restart clock and plans bounded adaptive work. Review `plan.auto_time.purpose` before solving. A trial or a budget-limited interval can finish without reaching a physical endpoint.
+For a transient Case, `--auto-time` reads supported V221 fixed-step settings, accounts for the restart clock and plans bounded adaptive work. Review `plan.auto_time.purpose`. A trial or a limited interval can finish before a physical endpoint. Use `--end-time` for an absolute target or `--duration` for additional seconds. Native validation covers Fluent 2022 R1 Build 10213. Other releases require explicit experimental opt-in. See the [validation scope](fluent-auto-cfd/references/existing-case-validation.md).
 
 ## Installation
 
@@ -56,6 +56,9 @@ The installer checks the outer SHA-256, package paths, internal digest list and 
 Open a new session in the target project and ask `$fluent-auto-cfd` to check your files offline. For direct CLI use, set `$cli` to `"$skill/scripts/auto_cfd.py"`. The [offline guide](fluent-auto-cfd/references/observations.md) covers logs, face zones and transient comparisons.
 
 ## 使用说明
+
+从[中文快速上手](WORKFLOW.html)选择算例模式或离线操作。新版支持不复制大文件的首段预览、计划摘要核对、运行看板、暂停后调整时长与步长、面区定位、截面云图、剖线、流线、多帧同色标和监测表出图。详见[离线出图与数据复核](fluent-auto-cfd/references/field-visualization.md)。`case review` 可一次生成报告、监测量 Excel 和可选面区趋势。
+
 
 ### 从已有 Case 开始
 

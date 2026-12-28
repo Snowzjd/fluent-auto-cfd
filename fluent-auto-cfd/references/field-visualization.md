@@ -1,0 +1,87 @@
+# 离线出图与数据复核
+
+只读已停止写入的文件，无需启动 Fluent。网格驱动的 `run-manifest.json` 另见[配置式后处理](analysis.md)。先根据要回答的问题选一条路径，每次输出到归档之外的新目录。
+
+| 想看什么 | 输入 | 命令 |
+|---|---|---|
+| 已有监测量、试验表、残差文件 | 有列名的数值表，或原始日志 | `case plot` 或 `case log --full --plots` |
+| 壁面、出口或内部面区的局部值和分布 | 同一保存点的 CFF Case/Data | `case probe --list-fields` 后用 `case faces` |
+| 温度、压力、相分数等截面，速度流线，指定位置剖线 | 同上，单元场 | `case slice --list-fields` 后用 `case slice` |
+| 多个保存点的面区趋势，或固定截面同色标播放 | 保存序列或受管归档 | `case history` 或 `case frames` |
+| 整体结果、残差、守恒、监测量 Excel | 含 `case-manifest.json` 的归档 | `case review` |
+
+以下 PowerShell 示例假设从完整项目根目录执行，替换路径和各选择项。用便携命令行时将 `& $py -B $cli` 换成 `& .\AutoCFD\AutoCFD.exe`。
+
+```powershell
+$py = 'python'
+$cli = '.\fluent-auto-cfd\scripts\auto_cfd.py'
+$r = 'D:\CFD'
+$pair = @('--case', "$r\model.cas.h5", '--data', "$r\model.dat.h5")
+$run = "$r\run01"
+```
+
+## 原始表格
+
+```powershell
+$table = "$r\monitors.csv"
+& $py -B $cli case plot $table --list-columns
+$pick = @('--x','time_s','--time-s','--y','net_mass_kg_s','--title','净质量流率','--y-label','质量流率 [kg/s]')
+& $py -B $cli case plot $table @pick --format svg --output "$r\chart01"
+```
+
+支持 UTF-8、带 BOM 的 UTF-16，或指定 `--encoding gb18030`、`cp1252`。CSV、TSV、分号表、空白分列及带 `("Time Step" "monitor" "flow-time")` 一类列名的单表报表均按表头读取。可指定 `--delimiter comma|tab|semicolon|space`。每行一条记录，点号小数。忽略空行与行首 `#` 注释。列名须唯一。无列名、多个数据块、二进制或只有坐标点的 XY 文件需先整理。
+
+- 长表同一时刻有多行时，先用 `--where zone outlet --where field temperature` 等精确条件选中一条序列。横坐标必须严格递增。时钟回退时分开处理，避免混入失败迭代。
+- 每个 `--y` 默认独立成图。同单位可加 `--combine` 共用纵轴。`--log-y` 适用于非负量，零值与正数分开标记。空值、NaN 等保留断点。`--strict` 遇缺测返回非零。`--title`、`--x-label`、`--y-label` 仅改标注，单位沿用输入。系统需具备对应字体，过长或缺字体的列名可在 HTML 中按序号查全名。
+- `--time-s` 表明 X 是物理秒数。默认按数值坐标计算样本统计。`observations.csv` 保留所选数据与原表行号。导出复算通过仅代表能从同一张表再现。
+
+## 面区图和局部回流
+
+```powershell
+& $py -B $cli case probe @pair --list-fields
+& $py -B $cli case faces @pair --zone outlet --field mass_flux --viewer --distribution --csv --output "$r\face01"
+```
+
+按 `face_fields` 列表选择真实面区、相、字段及来源。`--zone` 和 `--field` 可重复。默认取保存的面值。`--source c0` 或 `c1` 是相邻单元值，不能冒充壁温或实际面值。外边界正号指流入，内部面按文件方向。质量通量与单面质量流率有不同单位。按正负流量及面积分别检查局部回流，净流量或警告次数不能代替逐面复核。
+
+打开 `index.html`。三维平面用最稳定的一对轴投影原生多边形，二维显示边段。曲壁用三个正交视图显示面心，不填补遮挡。`--viewer` 可旋转、缩放和按面号定位，读取中心坐标、面值、相邻单元号。`--distribution` 给出累积分布。`face-summary.csv` 的 P05、P50、P95 是累计面积或二维边长达到对应比例时的首个观测值。二维未乘轴对称旋转面积。`--csv` 另写各区逐面明细。
+
+## 截面、流线和剖线
+
+```powershell
+& $py -B $cli case slice @pair --list-fields
+$cut = @('--field','temperature','--axis','y','--fraction','0.503','--profile-at','x=auto')
+& $py -B $cli case slice @pair @cut --overlay --csv --format pdf --output "$r\cut01"
+```
+
+- 用单元场列表选择真实字段。需要限定材料或流体时，明确指定一个或多个 `--zone` 单元区。二维直接绘制原网格，去掉平面位置和法向。三维使用全网格轴向跨度的内部比例 `--fraction`，或指定 `--axis` 后以米给出 `--position-m`。同类参数可重复。若截面恰与网格面重合，按提示选择邻近位置并记录实际坐标。
+- `--streamlines` 另画速度与流线。`--overlay` 在标量图上叠加面内速度投影。流线只反映当前快照，不能用来判断粒子跨时刻的运动轨迹。相分数来自哪一相、速度来自哪一相需要分别核实。例如仅当目录确有对应域时，才选 `--phase vapor --field vof --overlay --velocity-phase mixture`。无相应速度时保留纯标量，不得擅自替换来源。
+- `--profile-at x=auto` 固定平面内 X 坐标，沿另一轴绘制。可重复指定 `--profile-at z=0.0003` 等实际坐标。自动位置查 `profile-summary.csv`。按原生多边形相交区间做长度加权，`profile-values.csv` 给出区间和单元号。缺测、材料空隙不跨接。截面统计为真实截面积加权，详见 `section-summary.csv`。`--csv` 另写 `section-values.csv`。只取数据用 `--no-plots`。
+
+## 保存序列与时间统计
+
+```powershell
+& $py -B $cli case catalog "$r\saves" --data-pattern 'run*.dat.h5' --strict
+$series = @('--series-dir', "$r\saves", '--data-pattern', 'run*.dat.h5')
+& $py -B $cli case history @series --zone outlet --field temperature --source c0 --metric mass --plots --statistics --output "$r\hist01"
+& $py -B $cli case frames @series --field temperature --axis y --every 2 --statistics --output "$r\frames01"
+```
+
+`catalog` 只读指定目录的文件头和时钟，按保存时刻或迭代号排序，不能证明完整几何一致。归档可将 `@series` 换成 `$run`。手工排列文件时用多组 `--pair Case文件 Data文件`。先确认各对属于同一连续求解，至少两帧。提取时核对模型、网格、边界和单调时钟。受管归档只取合格保存点，`--saved-only` 跳过初场。
+
+- `history` 绘制面区量，`--metric surface` 按面积或长度，`mass` 按质量流率绝对值，`positive-mass`、`negative-mass` 分向加权。还可选 `sum`、`min`、`max`。`auto` 对已积分量求和，其余按面度量加权。
+- `frames` 固定一个场和截面，多帧共用几何和色标。`--every N` 指保存帧间隔，保留首尾。可用 `--streamlines` 叠加流线，`--range LOW HIGH` 固定上下限或 `--data-range` 用实测范围。打开 `index.html` 逐帧滑动或播放，读实际时间戳，播放速度不代表物理时间。未保存时刻不补帧。
+- `--statistics` 统计所有参与的观测。瞬态可改用 `--stats-window-s 起点 终点`，仅统计闭区间内的实测点，保留完整图表。面区曲线用全部保存点，帧图用选中的帧，工作簿用抽样前的监测记录。时间平均为相邻有效点梯形积分除以有效时长。脉动均方根按区间内线性变化积分。缺测断开，窗口端点不外推。结合最长区间、覆盖率、有效点数判断分辨率。稳态只报样本统计。
+
+## 归档、格式与核验
+
+```powershell
+& $py -B $cli case review $run --every 5 --statistics --format pdf --output "$r\review01"
+& $py -B $cli case review $run --verify "$r\review01" --regenerate-plots
+```
+
+`review` 只重放一次。首页链接 `report/index.html`、`workbook/monitors.xlsx`。追加 `--zone` 和 `--field` 可同时生成保存点历史。用 `--every-seconds` 代替 `--every` 可按实际流动时间抽取监测表。更多见[离线查询与排错](observations.md)。
+
+默认 PNG 160 dpi，按需加 `--dpi 300 --format svg --format pdf`。`history`、`report`、`log` 加 `--plots` 才输出独立图片。分辨率范围 96 至 600，过大画布应降低 DPI。大网格矢量文件中密集填色层可栅格化，保留矢量标注。先以默认设置核对范围、相域和单位，再导出高精度版本。
+
+保留原件及另行记录的可信摘要。`plot`、`faces`、`slice`、`history`、`frames` 使用同一输入和选择项，将 `--output` 改成 `--verify` 指向导出目录，分别可加 `--plot-sha256`、`--faces-sha256`、`--slice-sha256`、`--history-sha256`、`--frames-sha256`。`review` 复核自动读取原选项，可加 `--review-sha256` 和归档 `--manifest-sha256`。重新绘制逐字节对照需相同绘图环境和字体。无可信摘要时检验自洽。保留 `review_required` 与原始警告，文件可复现不代表物理结果已通过验收。

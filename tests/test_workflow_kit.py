@@ -18,6 +18,8 @@ def _console(path, additions=None):
         "AutoCFD/THIRD-PARTY.txt": f"Fluent Auto CFD | Existing Case CLI {kit.VERSION}\n{kit.build_skill.scripts_identity(kit.ROOT)}\n".encode(),
         "AutoCFD/licenses/python.txt": b"python",
         "AutoCFD/_internal/runtime.dll": b"runtime",
+        kit.TEMPLATE: (kit.ROOT / "fluent-auto-cfd/scripts/fluent_cfd/casework/face_view.html").read_bytes(),
+        kit.REFERENCE: (kit.ROOT / "fluent-auto-cfd/references/field-visualization.md").read_bytes(),
         "AutoCFD/_internal/matplotlib/mpl-data/sample_data/eeg.dat": b"omit",
         "AutoCFD/fluent-auto-cfd/references/observations.md": (
             kit.ROOT / "fluent-auto-cfd/references/observations.md"
@@ -73,6 +75,10 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
                 "frames",
                 "catalog",
                 "time_stats",
+                "face_plots",
+                "face_maps",
+                "table_plots",
+                "table_data",
             ):
                 assert (
                     f"fluent-auto-cfd/scripts/fluent_cfd/casework/{module}.py"
@@ -93,6 +99,9 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
             "AutoCFD/THIRD-PARTY.txt",
             f"Fluent Auto CFD | Existing Case CLI {kit.VERSION}\nWorkflow inputs SHA-256 stale".encode(),
         ),
+        (kit.TEMPLATE, None),
+        (kit.TEMPLATE, b"stale"),
+        (kit.REFERENCE, None),
         ("AutoCFD/LICENSE.txt", None),
         ("AutoCFD/_internal/Runtime.DLL", b"conflict"),
         ("AutoCFD/user.dat", b"outside"),

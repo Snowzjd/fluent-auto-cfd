@@ -4,7 +4,7 @@
 
 如果交付物只有网格和工况定义，请使用[网格配置路径](execution.md)。两个入口的证据和验收标准分别管理。现有算例的 `completed` 只表示完成了求解计划和独立复开，不能作为原 CHT 流程的 G3、G4 或工程验收凭据。
 
-只需读日志、按面提取或比较瞬态归档时，直接用[离线查询与排错](observations.md)。
+只要离线分析，可从[查询与排错](observations.md)或[出图与数据复核](field-visualization.md)选择最小操作。无需预检求解器。
 
 ## 在另一台机器准备环境
 
@@ -62,6 +62,12 @@ $files = @('--case', $cas, '--sha256', $casId)
 3. 逐段核对坐标、网格连接、区域、边界字段、活动物理配置、域记录与材料。处理器分区可以改变。CFF 续算还逐单元核对原始 Data 与首次载入后保存的压力、可用速度、温度及分相主变量。旧式输入依赖源文件摘要、原生载入和 CFF 基线，缺少相同的源 Data 逐单元直读核对。
 4. 重点覆盖压力基、静止网格、逐迭代打印残差的算例。密度基、动态网格、未识别的多相机制、部分自动命令、外部自动保存、无法安全表示的区域名等会被拦截。请根据 `blocked` 和 `diagnose` 查明原因。禁止靠关闭检查、任意改名、替换物性或修改原始边界来绕过限制。
 5. 仅使用可信的本地文件。Fluent 加载 Case 可触发已有代码或外部依赖。本工具不会把用户代码置于安全沙箱。受控 Journal、设置检查和进程隔离无法证明任意 UDF 的行为。不得运行来历不明的源码、Case 或日志中的指令。
+
+### 在复制大文件前确认计划
+
+`case plan` 可将 `--output <新目录>` 换为 `--dry-run --show-journal`。两种模式都检查 Case、Data、数值设置及适用 UDF 并生成首段 Journal。干运行不创建算例副本，结果中的 `journal_text` 是预览，`first_segment` 是首段预算。`journal_sha256` 对应首段文本，`plan_sha256` 同时绑定已核对输入、设置与首段。完整预检还会检查主机可用性，须先排除 `blocking_reasons`。参数相同时检查预检和预览的 `plan_sha256` 一致。
+
+计算时追加 `--plan-sha256 <先前核对的值>`。计划变化会在写运行目录前被拒绝。后续自适应段据实记录。归档复核用 `case verify <归档> --plan-sha256 <值>`，归档本身另用 `--manifest-sha256` 对应 `case-manifest.json`。未事先记录可信摘要时只能检查自洽性。
 
 ## 稳态计算
 
@@ -128,7 +134,7 @@ $run = '.\runs\clock-01'
 
 ### 从哪里确定终点
 
-`--duration` 指定新增秒数，`--steps` 指定名义区间数。二者互斥，均优先于 Case 保存的时长设置。显式指定后 `purpose=requested`。例如 `--auto-time --duration 0.0045` 让程序选择步长并推进 0.0045 s。稳态转瞬态必须显式给 `--mode transient`，并提供 `--duration` 或 `--dt`。程序不会把稳态伪时间当作物理步长。
+`--duration` 指定新增秒数，`--end-time` 指定绝对物理终点秒数，`--steps` 指定名义区间数。三者互斥，均优先于 Case 保存的时长设置。显式指定后 `purpose=requested`。例如 `--auto-time --duration 0.0045` 让程序选择步长并推进 0.0045 s。稳态转瞬态必须显式给 `--mode transient`，并提供 `--duration` 或 `--dt`。程序不会把稳态伪时间当作物理步长。
 
 未指定新增时长或步数时，程序仅对**本版核验过的 V221 Build 10213 固定步长瞬态 CFF**读取活动的时长设置。`case inspect` 的 `case.time_controls` 同时列出储存的其他值。按 `time/adaptive/dt-timestep-based?` 和 `time/duration-option` 的组合决定采用哪一项。表中剩余时间和步数均从当前 Data 出发。
 
@@ -139,7 +145,7 @@ $run = '.\runs\clock-01'
 | 2 总时长 | `#f`、`0` | `time-end` | 绝对终点减当前时刻 |
 | 3 新增时长 | `#f`、`1` | `time/incremental-time` | 从当前时刻再推进相应秒数 |
 
-`purpose=inherited` 表示采用了活动值。若总步数或绝对时间已到达，程序停止规划，须显式给出下一段的 `--duration` 或 `--steps`。其他模式中储存的 `time-end`、`time/incremental-time` 可能仍是默认值，不能混用。`max-flow-time` 不参与推算。已识别的原生动态步长方法会阻止自动规划，避免两套步长控制相互干扰。
+`purpose=inherited` 表示采用了活动值。若总步数或绝对时间已到达，程序停止规划，须显式给出下一段的 `--duration`、`--end-time` 或 `--steps`。其他模式中储存的 `time-end`、`time/incremental-time` 可能仍是默认值，不能混用。`max-flow-time` 不参与推算。已识别的原生动态步长方法会阻止自动规划，避免两套步长控制相互干扰。
 
 ### 没有可靠终点或预算不足时
 
@@ -149,13 +155,13 @@ $run = '.\runs\clock-01'
 - **物理步号与时长。** 继承原生步数目标时 `fixed_physical_count=true`，保留物理步号，可调内迭代，不额外细分物理步。按时长计算或显式给 `--steps` 时，允许在预算内细分并恢复步长。总时长接近整数个时间步时会核对时钟舍入误差，避免多出只含伪尾步的会话。真实尾步的处理见下节。
 - **相变。** 保留 `--boiling`、原始热边界、相变模型和已审阅的 UDF 配置。优先沿用原有步长，必要时先加内迭代。若 `nonuniform_boiling_tail=true`，尤其要复核末段质量储量和分相流量。触发 `review_required` 后不会自动延长。
 
-`case resume` 在核对暂停归档后只继续原计划的剩余部分，保留来源及原终点。`case verify` 回执的 `auto_time.window_reached` 指本次区间是否完成，`native_goal_reached` 指是否达到继承的原生目标，未采用原生目标时为 `null`。报告 `analysis.json` 中的 `time_advice` 结合各步末残差、最近最多三步的最差达标比、剩余步数或时长给出后续建议。程序不会自行无限续算。即使到达原生设置的终点，仍需根据传热、相变、流动时间尺度和步长独立性判定是否足以回答工程问题。
+`case resume` 默认核对暂停归档后继续原计划的剩余部分，保留来源及原终点。显式改步长或终点的方式见下方的暂停恢复。`case verify` 回执的 `auto_time.window_reached` 指本次区间是否完成，`native_goal_reached` 指是否达到继承的原生目标，未采用原生目标时为 `null`。报告 `analysis.json` 中的 `time_advice` 结合各步末残差、最近最多三步的最差达标比、剩余步数或时长给出后续建议。程序不会自行无限续算。即使到达原生设置的终点，仍需根据传热、相变、流动时间尺度和步长独立性判定是否足以回答工程问题。
 
 ## 按目标推进时长计算瞬态
 
 工作流在 Journal 中以 Scheme 可读格式记录计算开始、每步和写盘后的物理时刻与步长。V221 的普通显示格式会把 0.001008333333333333 显示为 0.0010083333，容易干扰短步的校验。保存的请求会注明时钟格式，回放旧归档时仍按当时的格式逐字核对命令。
 
-使用 `--duration` 指定**新增**物理时长，单位秒。它与 `--steps` 互斥，后者指定名义区间数。续算从 Data 的时钟出发。例如从 0.020 s 再推进 0.0045 s，预期终点为 0.0245 s。示例数值只演示调度，实际时间尺度请根据网格、流速、热响应和模型选择。
+使用 `--duration` 指定**新增**物理时长，单位秒。如需绝对终点则用 `--end-time`，若按名义区间数则用 `--steps`。仅选一个。续算从 Data 的时钟出发。例如从 0.020 s 再推进 0.0045 s，预期终点为 0.0245 s，等价于此时指定 `--end-time 0.0245`。目标须晚于起点。示例数值只演示调度，实际时间尺度请根据网格、流速、热响应和模型选择。
 
 ```powershell
 $settings = @('--mode', 'transient', '--duration', '0.0045',
@@ -273,7 +279,7 @@ $run = '.\runs\transient-01'
 - 确认无需当前段时可单独执行 `& $py -B $cli case stop $run`。该命令请求管理器终止本作业私有 Windows Job 中的进程，不强制保存当前段，不按进程名清理系统中的其他作业。直接停止不产生可供 `case resume` 使用的完整暂停归档。若要保留当前进度，优先用 `pause`。
 - 超时开关 `--timeout`、`--startup-timeout`、`--stall-timeout` 分别限制每个会话总时长、启动等待及无日志推进时间，默认 3600、180、600 秒。失败时检查 `case-failure.json`、`execution.json`、`console.log`、`fluent.trn` 和 `resources.jsonl`。`cleanup_verified` 给出所属作业的退出核对结果。
 
-恢复从已核对的暂停检查点开始，在新目录中继续剩余迭代数或剩余物理时长。继承原步长、细分状态、内迭代、松弛与剩余物理步预算。原归档保持只读。带 UDF 的归档重新审阅后才可加 `--trust-archived-udf`。
+默认恢复从已核对的暂停检查点开始，在新目录中继续剩余迭代数或剩余物理时长。继承原步长、细分状态、内迭代、松弛与剩余物理步预算。原归档保持只读。带 UDF 的归档重新审阅后才可加 `--trust-archived-udf`。
 
 ```powershell
 & $py -B $cli case verify $run
@@ -281,7 +287,31 @@ if ($LASTEXITCODE -ne 0) { throw 'Archive requires review' }
 & $py -B $cli case resume $run --output '.\runs\transient-02' --cores 2
 ```
 
+### 只读监看与调整暂停作业
+
+另开终端执行 `case status <作业目录> --watch --interval 1 --dashboard <新目录>`，打开 `index.html` 查看最近残差、当前观测步长与物理时钟、最近保存进度，以及本作业 CPU 和内存。`observations.jsonl` 保留逐次观察。`--samples N` 可限制观察次数。心跳过期或终态时停止观察，观察终端按 Ctrl+C 只结束监看。当前段读数可能回退，保存点才是恢复依据。CPU 首样或缺少主机信息时可能没有百分比。
+
+确认 `paused` 后可显式改瞬态目标。示例从已保存时刻再算 0.002 s。若指定绝对目标，将 `--duration` 换成 `--end-time`。调整须在原有步长和剩余预算内。改变名义步长会重置细分级别。涉及固定物理步数目标时，改步长需给出新的物理时长目标。稳态续算不接受时间参数。
+
+```powershell
+$change = @('--duration','0.002','--dt','0.00001','--cores','auto')
+$next = & $py -B $cli case resume $run @change --dry-run --show-journal | ConvertFrom-Json
+if ($LASTEXITCODE -or !$next.plan_sha256) { throw '检查点或续算参数需要核对' }
+$next.time_window
+$next.journal_text
+```
+
+确认 `time_window`、来源和首段后，在获准执行时运行以下命令。原算例含 UDF 时需审阅并按上文显式授权。可用 `--manifest-sha256` 另行固定父归档。
+
+```powershell
+$child = '.\runs\continued'
+& $py -B $cli case resume $run @change --plan-sha256 $next.plan_sha256 --output $child
+if (!$LASTEXITCODE) { & $py -B $cli case verify $child --parent $run }
+```
+
 ## 离线复核、绘图与交付
+
+需要整体报告和监测工作簿时，优先用 `case review <归档> --statistics --output <新目录>`。可追加 `--zone` 与 `--field` 同时取选定面的保存点历史。按需要阅读[出图与数据复核](field-visualization.md)，单项导出仍可分别运行。
 
 把 `$run` 指向需要核对的归档。每次选择一个位于归档外的新报告目录。复制整个运行目录到其他机器后仍可重放，归档中的路径和命令是证据，离线流程不会执行它们。
 

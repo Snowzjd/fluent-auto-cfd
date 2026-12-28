@@ -1,3 +1,12 @@
+# Fluent Auto CFD v0.5.0
+
+- Review a first journal without staging large inputs. Pin the plan when solving and verifying. Set an absolute transient end time, preview an adjusted continuation from a verified pause, and verify its parent.
+- Follow the owned job in a read-only local dashboard. Show the latest solver observations separately from saved progress and identify stale readings.
+- Discover CFF save sequences. Plot selected face zones and their distributions, inspect face IDs offline, cut native cells, extract line profiles and overlay projected streamlines. Compare saved frames using a shared scale.
+- Plot filtered columns in named text tables. Preserve missing samples, dense extrema and original row numbers. Export PNG with optional SVG and PDF from the same figure.
+- Generate a report, an Excel workbook and optional face histories from one replay. Add physical-time sampling and windowed statistics with coverage and fluctuation RMS.
+- Keep the standalone CLI and optional Skill in one version-checked offline kit. Recheck 0.4.0 evidence without extending the native solver validation scope.
+
 # Fluent Auto CFD v0.4.0
 
 - Added `case history` for named face zones, phases and weighted field quantities across a replayed archive or an ordered set of Case/Data pairs. Export CSV and a local HTML plot. Preserve review findings and distinguish gaps from observed time steps.

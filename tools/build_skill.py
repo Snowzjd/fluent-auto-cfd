@@ -113,6 +113,7 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/phase_audit.py",
         "scripts/fluent_cfd/casework/lee_audit.py",
         "references/observations.md",
+        "references/field-visualization.md",
         "scripts/fluent_cfd/__init__.py",
         "scripts/fluent_cfd/config/loader.py",
         "scripts/fluent_cfd/casework/commands.py",
