@@ -40,6 +40,7 @@ def _selection(args):
                 args.y_label,
                 args.y,
                 args.where,
+                args.group_by,
                 args.combine,
                 args.time_s,
                 args.stats_window_s,
@@ -53,6 +54,13 @@ def _selection(args):
         return None
     if not args.x or not args.y or len(set([args.x, *args.y])) != 1 + len(args.y):
         raise ValueError("Choose --x and at least one distinct --y from --list-columns")
+    if args.group_by:
+        if args.combine:
+            raise ValueError("--group-by compares each Y separately. Omit --combine")
+        if len(set(args.group_by)) != len(args.group_by) or set(args.group_by).intersection(
+            [args.x, *args.y, *dict(args.where)]
+        ):
+            raise ValueError("--group-by needs distinct label columns, separate from X, Y and --where")
     if args.combine and len(args.y) < 2:
         raise ValueError("--combine needs at least two --y columns with the same units")
     if len(dict(args.where)) != len(args.where):
@@ -73,6 +81,7 @@ def _selection(args):
         "x": args.x,
         "y": args.y,
         "where": dict(args.where),
+        **({"group_by": args.group_by} if args.group_by else {}),
         "combine": args.combine,
         "log_y": args.log_y,
         "time_s": args.time_s,
@@ -85,11 +94,11 @@ def _width(text):
     return sum(2 if unicodedata.east_asian_width(c) in {"W", "F"} else 1 for c in text)
 
 
-def _typography(options):
+def _typography(options, extra=()):
     from matplotlib import font_manager as fm
 
     required = [v for v in (options["title"], options["x_label"], options["y_label"]) if v]
-    chars = {ord(c) for s in [*required, options["x"], *options["y"]] for c in s if ord(c) > 127}
+    chars = {ord(c) for s in [*required, options["x"], *options["y"], *extra] for c in s if ord(c) > 127}
     names = ["DejaVu Sans"]
     missing = chars.copy()
     if missing:
@@ -192,7 +201,15 @@ section{margin-top:8px;padding:9px 15px;background:#f3f8fa;border-radius:6px}
                 + "　".join(f"{escape(k)} = {escape(v)}" for k, v in opts["where"].items())
                 + "</p>"
             )
-        if opts["time_s"]:
+        grouped = opts.get("group_by")
+        if grouped:
+            keys = " / ".join(escape(k) for k in grouped)
+            emit(
+                f'<p><a href="statistics.csv">统计表</a>　按 <b>{keys}</b> 分成 {len(data["groups"])} 组。各组保留原始横坐标和采样间隔，曲线末值不一定来自同一时刻。</p>'
+            )
+            if opts["time_s"]:
+                emit("<p>" + time_stats.DETAILS + " 未指定窗口时，各组以各自的观测起止时刻计算覆盖率。</p>")
+        elif opts["time_s"]:
             emit(time_stats.caption(meta["statistics"]))
         else:
             emit('<p><a href="statistics.csv">统计表</a>　按实际观测点统计，横轴沿用原表数值。</p>')
@@ -206,10 +223,15 @@ section{margin-top:8px;padding:9px 15px;background:#f3f8fa;border-radius:6px}
                 + " s。图与数据表保留全部选定记录。</p>"
             )
         if meta["status"] == "review_required":
-            emit('<p class="warn">选定列存在缺测值。曲线保留断点，空白不计为零。</p>')
+            if any(s["missing"] for s in meta["series"].values()):
+                emit('<p class="warn">选定列存在缺测值。曲线保留断点，空白不计为零。</p>')
+            if grouped and any(not s["statistics"]["observations"] for s in meta["series"].values()):
+                emit('<p class="warn">部分组在指定统计窗口内没有观测点，请检查各组的实际时间范围。</p>')
         emit("</header>")
         for group in meta["plots"]:
             emit("<article>")
+            if grouped:
+                emit(f"<h2>{escape(group['column'])}</h2>")
             for filename in group["files"]:
                 emit(
                     f'<a href="{filename}"><img src="{filename}" alt="打开原尺寸曲线图" loading="lazy"></a><p>下载　'
@@ -223,9 +245,18 @@ section{margin-top:8px;padding:9px 15px;background:#f3f8fa;border-radius:6px}
                 item = meta["series"][k]
                 r = item["statistics"]
                 key = escape(item["key"])
-                emit(
-                    f'<section><h2><span class="key">{key}</span>　{escape(k) if not item["key"].endswith(" · " + k) else ""}</h2>'
-                )
+                if grouped:
+                    description = "　".join(escape(c) + " = " + escape(item["group"][c]) for c in grouped)
+                    emit(
+                        f'<section><h2><span class="key">{escape(item["group_id"])}</span>　{description}</h2>'
+                    )
+                    emit(
+                        f"<p>组内共 {item['samples']:,} 点　统计范围 {fmt(r['first_x'])} – {fmt(r['last_x'])}</p>"
+                    )
+                else:
+                    emit(
+                        f'<section><h2><span class="key">{key}</span>　{escape(k) if not item["key"].endswith(" · " + k) else ""}</h2>'
+                    )
                 emit(
                     f"<p>最小 {fmt(r['minimum'])} （X = {fmt(r['min_x'])}）　最大 {fmt(r['maximum'])} （X = {fmt(r['max_x'])}）　全列缺测 {item['missing']:,}</p>"
                 )
@@ -235,7 +266,7 @@ section{margin-top:8px;padding:9px 15px;background:#f3f8fa;border-radius:6px}
         emit("<footer>仅反映输入表。自定义标注不换算单位，请核对算例与记录来源。</footer></html>")
 
 
-def _build(stage, data, source, options, lines, values):
+def _wide(stage, data, source, options, lines, values):
     x = values[options["x"]]
     stats = time_stats.Statistics("time_s" if options["time_s"] else "coordinate", x, options["statistics"])
     families, missing = _typography(options)
@@ -271,6 +302,128 @@ def _build(stage, data, source, options, lines, values):
     time_stats.export(stage, stats, ["column"], (((k,), item["statistics"]) for k, item in series.items()))
     with export_options(**options["figure_export"]), plain_text_fonts(families):
         meta["plots"] = _plots(stage, values, meta, missing)
+    return meta
+
+
+def _group_observations(stage, columns, groups, lines, codes, values, identities):
+    with (stage / "observations.csv").open("x", encoding="utf-8-sig", newline="") as f:
+        out = csv.writer(f)
+        headers = [probe._label(k) for k in [*columns, *values]]
+        line_label = "source_line"
+        group_label = "group_id"
+        while line_label in headers:
+            line_label = "_" + line_label
+        while group_label in headers:
+            group_label = "_" + group_label
+        out.writerow([line_label, group_label, *headers])
+        escaped = [[probe._label(g[k]) for k in columns] for g in groups]
+        for line, code, *row in zip(lines, codes, *values.values(), strict=True):
+            out.writerow(
+                [line, identities[code], *escaped[code], *(None if v != v else float(v) for v in row)]
+            )
+
+
+def _grouped(stage, data, source, options, lines, values, codes):
+    """Pivot for display only. Independent clocks and input order remain intact in all exports."""
+    from .trends import _pages
+
+    fields = options["y"]
+    columns = options["group_by"]
+    groups = data["groups"]
+    labels = [" / ".join(g[k] for k in columns) for g in groups]
+    families, missing = _typography(options, labels)
+    xname = options["x"]
+    x = values[xname]
+    axis = "time_s" if options["time_s"] else "coordinate"
+    # Stable order preserves the original clocks, even for interleaved groups.
+    grouped = np.argsort(codes, kind="stable")
+    indices = np.split(grouped, np.cumsum(np.bincount(codes))[:-1])
+    clocks = [x[i] for i in indices]
+    contexts = [time_stats.Statistics(axis, t, options["statistics"], allow_empty=True) for t in clocks]
+    if not any(len(s.x) for s in contexts):
+        raise ValueError("No saved observations within the requested statistics window")
+    identities = [f"G{i}" for i in range(1, len(groups) + 1)]
+    names = [
+        key + (" · " + label if _supported(label, 62, missing) else "")
+        for key, label in zip(identities, labels, strict=True)
+    ]
+    timeline = np.unique(x)
+    traces = dict(zip(names, clocks, strict=True))
+    series = {}
+    images = []
+    rows = []
+    xlabel = options["x_label"] or (
+        "Physical time [s]" if options["time_s"] else (xname if _supported(xname, 46, missing) else "X")
+    )
+    with export_options(**options["figure_export"]), plain_text_fonts(families):
+        for i, column in enumerate(fields, 1):
+            items = {}
+            keys = []
+            for j, (name, idx, clock) in enumerate(zip(names, indices, contexts, strict=True)):
+                y = values[column][idx]
+                key = f"Y{i}-{identities[j]}"
+                item = {
+                    "key": name,
+                    "column": column,
+                    "group_id": identities[j],
+                    "group": groups[j],
+                    "samples": len(y),
+                    "missing": int(np.isnan(y).sum()),
+                    "axis": clock.metadata(),
+                    "statistics": clock.row(y),
+                }
+                items[name] = y
+                series[key] = item
+                keys.append(key)
+                rows.append(
+                    ((column, identities[j], *(groups[j][k] for k in columns)), clock, item["statistics"])
+                )
+            subtitle = "Each trace uses its own recorded X values. No resampling."
+            if options["statistics"]["window_s"] is not None:
+                subtitle += " The statistics window does not truncate the chart."
+            figures = list(
+                _pages(
+                    stage,
+                    f"plot-{i:03d}",
+                    options["title"] or "Grouped observations",
+                    subtitle,
+                    timeline,
+                    items,
+                    clocks=traces,
+                    xlabel=xlabel,
+                    ylabel=options["y_label"]
+                    or (column if _supported(column, 34, missing) else f"Value Y{i}"),
+                    log=options["log_y"],
+                    contiguous=False,
+                )
+            )
+            images.append({"column": column, "fields": keys, "files": figures})
+    time_stats.export_scoped(stage, ["column", "group_id", *("group:" + c for c in columns)], rows)
+    _group_observations(stage, columns, groups, lines, codes, values, identities)
+    status = (
+        "review_required"
+        if any(s["missing"] or not s["statistics"]["observations"] for s in series.values())
+        else "recorded"
+    )
+    return {
+        "schema": _SCHEMA,
+        "source": source,
+        "table": data,
+        "selection": options,
+        "series": series,
+        "status": status,
+        "statistics": {"axis": axis, "scope": "per_group", "window_s": options["statistics"]["window_s"]},
+        "plots": images,
+        "solver_started": False,
+        "engineering_acceptance": None,
+    }
+
+
+def _build(stage, data, source, options, lines, values, codes=None):
+    if codes is None:
+        meta = _wide(stage, data, source, options, lines, values)
+    else:
+        meta = _grouped(stage, data, source, options, lines, values, codes)
     _html(stage / "index.html", meta)
     meta["files"] = {p.name: signature(p) for p in sorted(stage.iterdir())}
     document(stage / _RECEIPT, meta)

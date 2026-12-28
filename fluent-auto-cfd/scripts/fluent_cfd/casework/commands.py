@@ -223,6 +223,13 @@ def register(actions):
         help="exact row filter, repeat on distinct columns",
     )
     chart.add_argument(
+        "--group-by",
+        action="append",
+        default=[],
+        metavar="COLUMN",
+        help="plot one trace per distinct label on its own X samples, repeat to use multiple labels",
+    )
+    chart.add_argument(
         "--combine",
         action="store_true",
         help="share a scale only for comparable quantities in the same unit",

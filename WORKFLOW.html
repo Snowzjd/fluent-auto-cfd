@@ -212,6 +212,10 @@ $result.index</pre>
 <label data-on="table" class="wide">有列名的监测表<input id="tablePath" value="D:\CFD\monitors.csv" spellcheck="false"></label>
 <label data-on="plot">横轴列名<input id="colX" value="time_s" spellcheck="false"></label>
 <label data-on="plot">纵轴列名<input id="colY" value="net_mass_kg_s" spellcheck="false"></label>
+<label data-on="plot">分组列（可留空）<input id="group" placeholder="例如 zone，多列用逗号隔开" spellcheck="false"></label>
+<label data-on="plot">筛选条件（可留空）<input id="where" placeholder="例如 quantity=temperature" spellcheck="false"></label>
+<label data-on="plot">图题（可留空）<input id="chartTitle" placeholder="最多 20 个汉字" spellcheck="false"></label>
+<label data-on="plot">纵轴标注（可留空）<input id="ylabel" placeholder="例如 体积加权温度 [K]" spellcheck="false"></label>
 <label data-on="plot">横轴含义<select id="clock"><option value="plain">一般坐标或迭代号</option><option value="time">物理时间（秒）</option></select></label>
 <label data-on="plot">纵轴比例<select id="yscale"><option value="linear">线性</option><option value="log">对数（须非负）</option></select></label>
 <label data-on="face">面区名<input id="faceZone" value="outlet" spellcheck="false"></label>
@@ -317,14 +321,14 @@ const help={
   faceList:"在 face_fields 中找到面区名、相域、来源和字段。要查看壁面或端口，请选面区分布图。",
   cellList:"查找单元区、字段和相域。适合温度、压力和相分数等空间分布。",
   catalog:"按文件内时钟核对配对与顺序。请把同一算例连续保存的文件放在一个目录中。",
-  columns:"先确认精确列名。若同一时刻有多行，作图时另加 --where 列名 值 选一条序列。",
+  columns:"先确认精确列名。若同一时刻有多行，可按面区或工况分组。",
   faces:"使用面区字段清单中的名称。C0、C1 是邻接单元值，原生面值需在保存文件中存在。",
   history:"请按面区清单选择。保存点必须来自同一连续计算，面区与物理模型保持一致。",
   slice:"二维使用自动模式。三维可指定法向与位置，剖线的固定轴须在截面内。流线需要对应的速度分量。",
   cells:"按各单元区统计。三维按体积，二维按平面面积。沿轴统计按形心落入的区间分组，区间筛查仅限单一变量。",
   frames:"同一模型至少两个保存点。各帧共用色标，保留首尾。播放进度按保存点切换。",
   log:"解析整份日志，导出数据表并绘制最近连续窗口的残差。",
-  plot:"横轴须严格递增。表格保留原始行号，缺测不补零。重复 --y 可以增加曲线，同单位可加 --combine 共用坐标轴。",
+  plot:"同一物理量可按面区或工况分组，每组内横轴须严格递增。保留原始行号和各自的时刻。图题和纵轴标注不改变数据单位。",
   review:"仅适用于包含 case-manifest.json 的受管归档。统计使用抽样前记录。"
 };
 function recipe(){
@@ -375,6 +379,23 @@ function recipe(){
     if(is("plot")){
       if(val("colX")===val("colY")) throw Error("请为横轴和纵轴选择不同的列。");
       args.push("--x",arg("colX"),"--y",arg("colY"));
+      const names=new Set([val("colX"),val("colY")]);
+      if(val("group")){
+        for(const key of val("group").split(/[,，]/).map(s=>s.trim())){
+          if(names.has(key))throw Error("分组列名不能重复，也不能与坐标列名相同。");
+          names.add(key);
+          args.push("--group-by",quote(key));
+        }
+      }
+      if(val("where")){
+        const clause=val("where"),cut=clause.indexOf("=");
+        if(cut<1||cut===clause.length-1)throw Error("筛选条件请填写列名=值，例如 quantity=temperature。");
+        const key=clause.slice(0,cut).trim();
+        if(names.has(key)&&key!==val("colX")&&key!==val("colY"))throw Error("分组和筛选请用不同的列。");
+        args.push("--where",quote(key),quote(clause.slice(cut+1).trim()));
+      }
+      if(val("chartTitle"))args.push("--title",arg("chartTitle"));
+      if(val("ylabel"))args.push("--y-label",arg("ylabel"));
       if(val("clock")==="time") args.push("--time-s");
       if(val("yscale")==="log") args.push("--log-y");
     }

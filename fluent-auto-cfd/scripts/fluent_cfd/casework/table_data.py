@@ -15,6 +15,7 @@ _NUMERIC = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eEdD][+-]?[0-9]
 _MISSING = {"", "na", "n/a", "nan", "--", "null"}
 _MAX_LINE = 2**20
 _MAX_COLUMNS = 4096
+_MAX_GROUPS = 256
 
 
 def _records(stream):
@@ -83,11 +84,16 @@ def _select(records, meta, options):
     names = [options["x"], *options["y"]]
     cols = meta["columns"]
     filters = options["where"]
-    for key in [*names, *filters]:
+    grouping = options.get("group_by", [])
+    for key in [*names, *filters, *grouping]:
         if key not in cols:
             raise ValueError(f"Unknown column {key!r}. Use --list-columns for exact names.")
     pick = [(cols.index(k), k) for k in names]
     match = [(cols.index(key), val) for key, val in filters.items()]
+    positions = [cols.index(k) for k in grouping]
+    codes = array("I")
+    identifiers = {}
+    previous = {}
     line_numbers = array("q")
     values = [array("d") for _ in names]
     sep = meta["delimiter"]
@@ -99,14 +105,26 @@ def _select(records, meta, options):
         count += 1
         if any(row[i] != v for i, v in match):
             continue
+        group = ()
+        if positions:
+            group = tuple(row[k] for k in positions)
+            if any(not s or len(s) > 256 or not s.isprintable() for s in group):
+                raise ValueError(f"Missing or invalid group label at line {number}")
+            if len(identifiers) >= _MAX_GROUPS and group not in identifiers:
+                raise ValueError(
+                    f"More than {_MAX_GROUPS} groups. Choose categorical columns or filter with --where."
+                )
+            codes.append(identifiers.setdefault(group, len(identifiers)))
         for j, (i, name) in enumerate(pick):
             v = _value(row[i], number, name, j > 0)
             if j == 0:
-                if values[0] and v <= values[0][-1]:
+                if group in previous and v <= previous[group]:
+                    context = f" in group {group!r}" if positions else ""
                     raise ValueError(
-                        f"X must increase strictly at line {number}. "
-                        "Filter a single series with --where or separate restarts first."
+                        f"X must increase strictly at line {number}{context}. "
+                        "Select --group-by, filter with --where or separate restarts first."
                     )
+                previous[group] = v
                 if options["time_s"] and v < 0:
                     raise ValueError(f"Negative clock at line {number}")
             elif options["log_y"] and v < 0:
@@ -116,9 +134,12 @@ def _select(records, meta, options):
     if not line_numbers:
         raise ValueError("No observations match the selected table and --where filters")
     meta.update(total_rows=count, selected_rows=len(line_numbers))
-    return np.frombuffer(line_numbers, dtype=np.int64), {
-        k: np.frombuffer(a, dtype=np.float64) for k, a in zip(names, values, strict=True)
-    }
+    lines = np.frombuffer(line_numbers, dtype=np.int64)
+    selected = {k: np.frombuffer(a, dtype=np.float64) for k, a in zip(names, values, strict=True)}
+    if positions:
+        meta["groups"] = [dict(zip(grouping, key, strict=True)) for key in identifiers]
+        return lines, selected, np.frombuffer(codes, dtype=np.uintc)
+    return lines, selected
 
 
 def read(path, encoding, delimiter, options=None):

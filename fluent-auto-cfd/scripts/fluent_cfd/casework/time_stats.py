@@ -44,7 +44,7 @@ def request(args):
 class Statistics:
     """Window bounds select measured samples. No fabricated window endpoints."""
 
-    def __init__(self, axis, ticks, options):
+    def __init__(self, axis, ticks, options, *, allow_empty=False):
         self.transient = axis == "time_s"
         self.axis = axis
         coordinate = axis == "coordinate"
@@ -84,7 +84,7 @@ class Statistics:
                 j += 1
             self.interval = slice(i, j)
         self.x = t[self.interval]
-        if not len(self.x):
+        if not len(self.x) and not allow_empty:
             raise ValueError("No saved observations within the requested statistics window")
         self.widths = np.diff(self.x) if self.transient else None
 
@@ -93,8 +93,8 @@ class Statistics:
             "axis": self.axis,
             "from": self.start,
             "to": self.end,
-            "first_observation": self.x[0].item(),
-            "last_observation": self.x[-1].item(),
+            "first_observation": self.x[0].item() if len(self.x) else None,
+            "last_observation": self.x[-1].item() if len(self.x) else None,
             "observations": len(self.x),
             "weight": "linear_between_adjacent_valid_observations" if self.transient else "sample",
         }
@@ -107,7 +107,9 @@ class Statistics:
         ok = np.isfinite(y)
         n = int(ok.sum())
         row = dict.fromkeys(FIELDS)
-        row.update(observations=len(y), valid=n, first_x=self.x[0].item(), last_x=self.x[-1].item())
+        row.update(observations=len(y), valid=n)
+        if len(y):
+            row.update(first_x=self.x[0].item(), last_x=self.x[-1].item())
         span = self.end - self.start
         if self.transient:
             row.update(intervals=0, covered_s=0.0, coverage=0.0 if span > 0 else None)
@@ -160,10 +162,15 @@ class Statistics:
 
 
 def export(root, stats, labels, records):
+    export_scoped(root, labels, ((prefix, stats, row) for prefix, row in records))
+
+
+def export_scoped(root, labels, records):
+    """Write independent clocks for grouped tables without forcing a common observation grid."""
     with (root / "statistics.csv").open("x", encoding="utf-8-sig", newline="") as file:
         out = csv.writer(file)
         out.writerow([*labels, "axis", "requested_from", "requested_to", *FIELDS])
-        for prefix, row in records:
+        for prefix, stats, row in records:
             out.writerow(
                 [
                     *(probe._label(x) if isinstance(x, str) else x for x in prefix),

@@ -31,7 +31,7 @@ $field = 'temperature'
 
 截面目录中打开 `index.html`，从“交互查看截面”定位单元或切换字段。`case cells` 汇总完整单元区，沿轴按形心分组。两者都可加 `--reference .\prior.cas.h5 .\prior.dat.h5` 计算同一模型上当前场减参考场的差值。三维统计按体积加权，二维按平面面积加权，截面按截得的面积加权。
 
-有完整监测表可用 `case plot <表> --list-columns` 后逐列选择 `--x`、`--y`。同一模型多次保存可用 `case catalog <目录>` 查询顺序，再用 `case history --series-dir` 或 `case frames --series-dir`。参阅[离线出图与数据复核](fluent-auto-cfd/references/field-visualization.md)选择面区、单元区、剖线、相域与流线来源。
+有完整监测表可用 `case plot <表> --list-columns` 后逐列选择 `--x`、`--y`。不同面区或工况共用一列数据时用 `--group-by` 按列分组，各组保留实际采样时刻。同一模型多次保存可用 `case catalog <目录>` 查询顺序，再用 `case history --series-dir` 或 `case frames --series-dir`。参阅[离线出图与数据复核](fluent-auto-cfd/references/field-visualization.md)选择面区、单元区、剖线、相域与流线来源。
 
 ## 保护已有算例并计算
 

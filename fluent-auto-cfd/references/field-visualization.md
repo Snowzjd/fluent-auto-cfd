@@ -33,7 +33,8 @@ $pick = @('--x','time_s','--time-s','--y','net_mass_kg_s','--title','净质量�
 
 支持 UTF-8、带 BOM 的 UTF-16，或指定 `--encoding gb18030`、`cp1252`。CSV、TSV、分号表、空白分列及带 `("Time Step" "monitor" "flow-time")` 一类列名的单表报表均按表头读取。可指定 `--delimiter comma|tab|semicolon|space`。每行一条记录，点号小数。忽略空行与行首 `#` 注释。列名须唯一。无列名、多个数据块、二进制或只有坐标点的 XY 文件需先整理。
 
-- 长表同一时刻有多行时，先用 `--where zone outlet --where field temperature` 等精确条件选中一条序列。横坐标必须严格递增。时钟回退时分开处理，避免混入失败迭代。
+- 同一时刻多行时，用 `--where zone outlet --where field temperature` 等条件精确选一条，或用 `--group-by zone` 按面区分组。可重复分组列选项，如 `--group-by zone --group-by phase`。每个纵轴分别对比各组，同一图中要使用同一物理量和单位。分组列不与筛选列、坐标列重叠。保留原表中的空值和行号。每组横坐标必须严格递增，时钟回退时先区分重启段。一次最多 256 个分组。
+- 每组各用自己的横坐标和采样间隔。比较末值时核对对应时刻。未指定统计窗口时，各组按自身的起止点计算覆盖率。指定 `--stats-window-s` 后统一窗口，部分组无点会提示复核，不会填补。
 - 每个 `--y` 默认独立成图。同单位可加 `--combine` 共用纵轴。`--log-y` 适用于非负量，零值与正数分开标记。空值、NaN 等保留断点。`--strict` 遇缺测返回非零。`--title`、`--x-label`、`--y-label` 仅改标注，单位沿用输入。系统需具备对应字体，过长或缺字体的列名可在 HTML 中按序号查全名。
 - `--time-s` 表明 X 是物理秒数。默认按数值坐标计算样本统计。`observations.csv` 保留所选数据与原表行号。导出复算通过仅代表能从同一张表再现。
 
@@ -77,6 +78,12 @@ $cut = @('--field','temperature','--axis','y','--fraction','0.503','--profile-at
 - 用 `--zone` 限定单元区。三维使用原单元体积，二维使用平面面积，轴对称算例也不换算旋转体积。`cell-summary.csv` 列出极值及单元位置、加权均值、标准差、均方根和累计权重分位值。VOF 另给出相分数乘几何权重的总和，三维为相体积，二维为相占平面面积。
 - `--axis` 可重复。`cell-profiles.csv` 按全网格轴向范围等宽分组，每个单元按形心位置计入一组，内部界点归右侧。空段留空。此处反映有限宽度区间内的加权分布，要在精确截面上统计请用 `slice`。
 - `--bounds` 只筛查一个量，示例的 290 至 350 K 请按工程要求替换。`cell-bands.csv` 分别列出低于区间、区间内和高于区间的单元数及几何权重。达到上下限计入区间。`--exceptions` 仅写越界明细。需要所有单元时改用 `--csv`。只要表格可加 `--no-plots`。
+
+例如需要在同一张图里比较各区的轴向温度分布，接续上面的 `zone01` 执行下行。横坐标为分组中点，先筛选同一方向与字段。
+
+```powershell
+& $py -B $cli case plot "$r\zone01\cell-profiles.csv" --where axis x --where quantity temperature --group-by zone --x mid_m --y weighted_mean --x-label 'X [m]' --y-label '体积加权温度 [K]' --output "$r\compare01"
+```
 
 ## 同一模型的两个场
 

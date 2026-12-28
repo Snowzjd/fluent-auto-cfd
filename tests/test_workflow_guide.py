@@ -58,7 +58,7 @@ def test_offline_guide_identifiers_copy_and_routes():
         "plot",
     }
     assert {"compare", "refCase", "refData", "moreFields", "band", "colors", "view"} <= page.ids
-    for flag in ("--viewer", "--reference", "--bounds", "--range", "--exceptions", "--bins"):
+    for flag in ("--viewer", "--reference", "--bounds", "--range", "--exceptions", "--bins", "--group-by", "--where"):
         assert flag in script
     assert "writeText(block.firstChild.textContent)" in script
     assert "default-src 'none'" in text

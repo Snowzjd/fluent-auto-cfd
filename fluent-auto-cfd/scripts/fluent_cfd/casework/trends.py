@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import textwrap
+import unicodedata
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -178,7 +179,17 @@ def _trace(ax, x, values, breaks, style, label, log_scale):
 
 
 def _label_lines(label):
-    return textwrap.wrap(label, width=_WRAP, break_on_hyphens=False) or [""]
+    rows = []
+    for line in textwrap.wrap(label, width=_WRAP, break_on_hyphens=False):
+        start = width = 0
+        for i, char in enumerate(line):
+            step = 2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
+            if width + step > _WRAP:
+                rows.append(line[start:i])
+                start, width = i, 0
+            width += step
+        rows.append(line[start:])
+    return rows or [""]
 
 
 def _peak(x, values):
@@ -221,6 +232,7 @@ def _line_plot(
     discrete=False,
     contiguous=None,
     integer_y=False,
+    clocks=None,
 ):
     """Draw one page. Missing values and gaps in consecutive counters split the lines."""
     raw = np.asarray(x)
@@ -228,11 +240,33 @@ def _line_plot(
     if not y:
         raise ValueError("A chart needs at least one series")
     values = {label: np.asarray(v, dtype=float) for label, v in y.items()}
-    for v in values.values():
-        if v.shape != x.shape or np.isinf(v).any() or (log and (v < 0).any()):
+    # A long table can contain independent observation clocks. Use the
+    # common axis only for display limits, never to resample a trace.
+    original = {}
+    display = {}
+    offset = raw[0] if x[0] != raw[0] else None
+    for key, v in values.items():
+        if clocks is None:
+            original[key], display[key] = raw, x
+        else:
+            native = np.asarray(clocks[key], dtype=float)
+            if (
+                contiguous
+                or discrete
+                or native.ndim != 1
+                or not len(native)
+                or not np.isfinite(native).all()
+                or np.any(native[1:] <= native[:-1])
+                or native[0] < raw[0]
+                or native[-1] > raw[-1]
+            ):
+                raise ValueError("Invalid independent series clock")
+            original[key] = native
+            display[key] = native if offset is None else native - offset
+        if v.shape != display[key].shape or np.isinf(v).any() or (log and (v < 0).any()):
             raise ValueError("Missing or invalid chart values")
     if contiguous is None:
-        contiguous = integer and (log or discrete)
+        contiguous = clocks is None and integer and (log or discrete)
     breaks = np.r_[False, np.diff(x) != 1] if contiguous else False
     labels = list(values)
     panels = [labels[i : i + len(_STYLES)] for i in range(0, len(labels), len(_STYLES))]
@@ -241,11 +275,13 @@ def _line_plot(
         for panel in panels
     ):
         note += " Hollow marks below the log scale denote zero readings."
-    if len(x) > _FULL:
+    if any(len(v) > _FULL for v in values.values()):
         note += " Dense lines retain bin endpoints and extrema."
     if any(np.isnan(v).any() for v in values.values()) or np.any(breaks):
         note += " Gaps indicate missing samples."
-    peaks = {k: _peak(raw, values[k]) for k in labels if log and len(x) >= 24 and len(k) <= _WRAP}
+    peaks = {
+        k: _peak(original[k], values[k]) for k in labels if log and len(values[k]) >= 24 and len(k) <= _WRAP
+    }
     heights = {k: (0.58 if peaks.get(k) else 0.47) + _LEADING * (len(_label_lines(k)) - 1) for k in labels}
     minimum = 3.0 if len(panels) == 1 and len(x) > 1 else 2.25
     sizes = [max(minimum, sum(heights[k] for k in panel)) for panel in panels]
@@ -258,7 +294,9 @@ def _line_plot(
     fig.text(
         0.96,
         1 - 0.34 / height,
-        f"{len(x):,} sample" + ("s" if len(x) != 1 else ""),
+        f"{len(labels):,} series"
+        if clocks is not None
+        else f"{len(x):,} sample" + ("s" if len(x) != 1 else ""),
         color=_MUTED,
         fontsize=9.5,
         ha="right",
@@ -294,7 +332,7 @@ def _line_plot(
                 linewidth=1.5 if j < 3 else 1.8,
                 drawstyle="steps-mid" if discrete else "default",
             )
-            _trace(ax, x, values[label], breaks, style, label, log_scale)
+            _trace(ax, display[label], values[label], breaks, style, label, log_scale)
             _legend(fig, 1 - cursor / height, label, values[label][-1], style, peaks.get(label))
             cursor += heights[label]
         top += size + 0.48

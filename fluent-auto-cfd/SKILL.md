@@ -12,7 +12,7 @@ description: 从 Ansys Fluent 的日志、监测 CSV、已有 Case/Data、成组
 | 用户手头的输入和目的 | 首选步骤 |
 |---|---|
 | 原始日志、错误、残差或时间推进 | `case log <日志>` 默认读末尾。需要导出全程时加 `--full --output <目录>`。最近连续残差图加 `--plots` |
-| 监测 CSV、TSV、带列名的报表 | `case plot <表> --list-columns`，按相同物理量选 `--x`、`--y`。长表先 `--where`，物理秒轴才用 `--time-s` |
+| 监测 CSV、TSV、带列名的报表 | `case plot <表> --list-columns`，按相同物理量选 `--x`、`--y`。长表用 `--where` 筛选或 `--group-by` 分面区或工况对照，物理秒轴才用 `--time-s` |
 | 已有 Case 或配套 Data，只查模型或面值 | `case probe --case <文件> [--data <文件>]`。配套 CFF 用 `--list-fields` 查面、相和数据源。只对指定面与字段提取 |
 | 某个壁面、端口、内部面的局部分布 | `case faces` 按选定的 `--zone` 和 `--field` 出图。需要定位面号用 `--viewer`，分布用 `--distribution` |
 | 单元云图、剖线、流线 | `case slice --case <文件> --data <文件> --list-fields` 查单元场。按实际材料与相域选字段、平面和 `--profile-at`。叠加流线用 `--overlay`，取单元值用 `--viewer` |
