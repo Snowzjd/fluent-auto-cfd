@@ -1,5 +1,7 @@
 # Fluent Auto CFD v0.5.1
 
+- Fix plot regeneration on Windows hosts with an 8.3 temporary directory alias. Archive file checks remain strict. The public Skill and Windows kit are rebuilt from the corrected sources.
+
 - Install and verify the Windows workflow per user. Offer a portable archive, direct PowerShell launcher, complete Git branch and a checked offline source handoff.
 - Measure complete native cell zones, weighted quantiles, extrema, phase volumes or planar areas, and spatial profiles. Select only out-of-band cells for smaller exports.
 - Compare two saved fields by native cell ID after checking geometry, boundary, physics and phase identities. Preserve both inputs and their signed differences.

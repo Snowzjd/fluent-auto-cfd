@@ -45,6 +45,17 @@ def test_publication_report_checks_more_than_its_manifest(tmp_path, monkeypatch)
     meta = _verify_files(out, "report-manifest.json", images)
     with pytest.raises(ValueError, match="archive"):
         _go("verify-report", out, "--regenerate-plots")
+    # Simulate a noncanonical temporary parent even on hosts without 8.3 names.
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(report, "gettempdir", lambda: str(scratch / ".." / "scratch"))
+    make_temp = report.TemporaryDirectory
+
+    def check_temp(*args, **kwargs):
+        assert kwargs["dir"] == scratch.resolve(strict=True)
+        return make_temp(*args, **kwargs)
+
+    monkeypatch.setattr(report, "TemporaryDirectory", check_temp)
     audit = ["verify-report", out, "--archive", root, "--regenerate-plots"]
     r = _go(*audit, "--report-sha256", result["report_sha256"])
     assert r["image_check"] == "regenerated" and r["tables_recomputed"]

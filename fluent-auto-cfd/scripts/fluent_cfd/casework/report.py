@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from html import escape
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 
 import numpy as np
 
@@ -848,7 +848,10 @@ def verify_report(
             raise ValueError("Recomputed metrics differ from the Case report")
         _tables(checked, actual, root, verify=files)
         if regenerate_plots:
-            with TemporaryDirectory(prefix="cfd-figures-") as folder:
+            # Windows can supply TEMP using an 8.3 alias. Canonicalize only the
+            # system scratch parent, keeping bound() strict for all evidence.
+            scratch = Path(gettempdir()).resolve(strict=True)
+            with TemporaryDirectory(prefix="cfd-figures-", dir=scratch) as folder:
                 target = Path(folder)
                 names, findings = _draw_report(
                     checked,

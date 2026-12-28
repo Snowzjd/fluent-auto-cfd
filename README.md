@@ -1,6 +1,6 @@
 # Fluent Auto CFD
 
-Local 0.5.1 branch · [快速上手](WORKFLOW.html) · [Previous public release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.1.0) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
+[下载 v0.5.1](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.5.1) · [快速上手](WORKFLOW.html) · [Apache-2.0](LICENSE) · [中文使用说明](#使用说明) · [已有 Case 续算](fluent-auto-cfd/references/existing-case.md)
 
 Run Fluent from a Windows command line, a script or an optional [Codex Skill](fluent-auto-cfd/SKILL.md). The workflow runs independently of the desktop application and requires no AI service. Choose a trusted existing Case with optional restart Data, or use the original three-domain conjugate heat transfer (CHT) mesh workflow. Native runs require your own input, Fluent installation and Solver license.
 
@@ -10,9 +10,15 @@ For a transient Case, `--auto-time` reads supported V221 fixed-step settings, ac
 
 ## Installation
 
-The local handoff includes a per-user installer and a Windows x64 portable archive. Extract the handoff first. Leave `Windows/WorkflowSetup.exe` beside the matching ZIP and open the installer, or extract the ZIP into a new folder. Open `Open-Workflow.cmd` in the installed or portable directory. See the [Chinese development and build notes](DEVELOPMENT.md) for setup, verification and redistribution steps.
+| 入口 | 适用场景 | 开始使用 |
+|---|---|---|
+| [Windows x64 便携包](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.5.1/FluentAutoCFD-Workflow-0.5.1-Windows-x64.zip) | 已有 Case、Data、日志与表格 | 完整解压，打开 `使用说明.html`。通过 `Open-Workflow.cmd` 运行控制台。 |
+| [Codex Skill](https://github.com/Snowzjd/fluent-auto-cfd/releases/download/v0.5.1/fluent-auto-cfd-0.5.1.zip) | 对话调用已有算例与网格工作流 | 下载同一版的 ZIP、同名 `.sha256` 和 `build_skill.py`，按下方步骤安装到项目内。 |
+| [Python 源码](https://github.com/Snowzjd/fluent-auto-cfd/tree/v0.5.1) | 网格仿真、批量研究、扩展及测试 | 按工作流选择依赖。原生求解另需 Fluent 与相应授权。 |
 
-For existing Case files, the [Windows x64 console ZIP](CASE_PORTABLE.md) runs `discover` and the full `case` group without a separate Python or desktop installation. Extract the entire archive, keep the runtime directory with the executable and run `.\AutoCFD.exe case --help`. The source checkout below includes all original mesh, study and batch commands.
+在 [Release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.5.1) 下载 `SHA256SUMS.txt`，用 `Get-FileHash -Algorithm SHA256` 核对所选文件。可选的 `WorkflowSetup.exe` 与 Windows ZIP 放在同一目录使用。安装器和便携包未做代码签名。独立控制台提供 `discover` 和 `case` 命令组。下载 GitHub 自动生成的源码压缩包不包含控制台程序。
+
+The [Windows console](CASE_PORTABLE.md) runs without a separate Python installation. Keep the portable directory intact and run `.\AutoCFD\AutoCFD.exe case --help` from its root. The Python checkout includes the mesh, study and batch commands. [Development notes](DEVELOPMENT.md) describe the original offline delivery. For this GitHub release, use the files and checksums attached to the tag.
 
 To rebuild the offline kit on Windows x64, use a clean Python 3.12 environment with the dependencies in `requirements-case-build.txt`. Run from the repository root, using a fresh build path. The second command combines your matching console ZIP, the verified Skill installer, the Skill archive and the Chinese quick start.
 
@@ -21,7 +27,7 @@ python -B tools/build_case_portable.py .\build051
 python -B tools/build_workflow_kit.py .\build051\FluentAutoCFD-Workflow-0.5.1-portable-x64.zip .\dist
 ```
 
-Use 64-bit Python 3.12 on Windows. From this branch's source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
+Use 64-bit Python 3.12 on Windows. From the source checkout, run the following in PowerShell. The commands install the existing-Case dependencies and check the CLI without starting Fluent.
 
 ```powershell
 python -m pip install -r requirements-case.txt
@@ -41,7 +47,7 @@ python -B $cli discover
 
 ### Optional Skill
 
-The [Skill](fluent-auto-cfd/SKILL.md) can run from this checkout or a self-contained release ZIP. For a source build, run the commands below from the repository root. Skip the build step when the ZIP, its adjacent checksum and `build_skill.py` are already available. Use a trusted package and choose a new installation directory in your own project.
+The [Skill](fluent-auto-cfd/SKILL.md) can run from this checkout or a self-contained release ZIP. For a source build, run the commands below from the repository root. For the downloaded release, put the ZIP and checksum in `dist` and the installer in `tools`, then skip the first command. Use a trusted package and choose a new installation directory in your own project.
 
 ```powershell
 python -B tools/build_skill.py --out-dir dist
@@ -64,7 +70,7 @@ Open a new session in the target project and ask `$fluent-auto-cfd` to check you
 
 ### 从已有 Case 开始
 
-本地 0.5.1 分支提供独立 Skill 和可选的 Windows 控制台。从保存点提取面区曲线用 `case history`，按指定步数汇总监测数据用 `case workbook`。仅查日志、面数据或步长差异可直接看[离线查询与排错](fluent-auto-cfd/references/observations.md)。续算、自动调时和按模型选择的核查见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
+v0.5.1 提供独立 Skill 和可选的 Windows 控制台。从保存点提取面区曲线用 `case history`，按指定步数汇总监测数据用 `case workbook`。仅查日志、面数据或步长差异可直接看[离线查询与排错](fluent-auto-cfd/references/observations.md)。续算、自动调时和按模型选择的核查见[已有算例手册](fluent-auto-cfd/references/existing-case.md)。先安装 `requirements-case.txt`，再用自己的 `.cas` 或 `.cas.h5` 查询算例。可选 `--data` 接受同一算例的配套续算数据。以下命令只读取文件或生成首段 Journal。先复核 `blocked`、输入指纹、相模型、时间目标和数值控制，再决定是否执行 `case solve`。
 
 ```powershell
 $cli = 'fluent-auto-cfd/scripts/auto_cfd.py'

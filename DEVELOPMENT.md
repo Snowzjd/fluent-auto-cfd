@@ -1,6 +1,6 @@
 # Fluent Auto CFD 0.5.1 开发记录
 
-交付分支为 `feature/skill-core`。本记录覆盖原始版本到当前独立工作流。每次提交的完整编号、作者时间和标题见总包中的 `提交记录.csv`。需要查看代码差异时，可以从 `Git` 下的本地 bundle 恢复完整历史。
+以下记录对应原始离线交付的 feature/skill-core 分支，末次提交为 526ce99。GitHub v0.5.1 在此基础上修复 Windows 临时目录短路径导致的图表复验失败，并重新构建安装包。公开版请以 [Release](https://github.com/Snowzjd/fluent-auto-cfd/releases/tag/v0.5.1) 的清单和验收结果为准。原始完整交付包仅供本地追溯。本记录覆盖原始版本到当前独立工作流。每次提交的完整编号、作者时间和标题见总包中的 `提交记录.csv`。需要查看代码差异时，可以从 `Git` 下的本地 bundle 恢复完整历史。
 
 ## 交付范围
 
