@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Fluent Auto CFD 0.5.0 · 独立工作流使用说明</title>
 <style>
 *{box-sizing:border-box}
@@ -43,26 +44,38 @@ th{width:28%;color:var(--green)}
 footer{color:var(--muted);font-size:14px;margin:18px auto;text-align:center}
 @media(max-width:680px){main{width:calc(100% - 20px);margin-top:10px}section,header{padding:17px 15px}header svg{display:none}pre{padding:11px 10px 43px;font-size:13px}button{top:auto;bottom:8px}label{padding:6px 10px}nav{gap:6px 13px}h2{font-size:19px}td,th{font-size:14px}}
 @media print{main{width:100%;margin:0}header,body{background:white;color:var(--ink)}header p,header div,header span{color:var(--ink)}header svg,nav,button,.options>input,.options>label{display:none}section,pre,header{padding:10px}pre,.panel,table{break-inside:avoid}.options,.panel{display:block}details{break-inside:avoid}summary{display:block}}
+.edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;padding:16px 0 8px}
+.edit label{display:flex;gap:4px;padding:0;border:0;flex-direction:column;color:#395467;font-size:14px;cursor:default}
+.edit label[hidden],section[hidden]{display:none!important}
+.edit select,.edit input{width:100%;height:38px;border:1px solid #b9cdd5;background:#fff;color:#173a50;border-radius:6px;padding:5px 10px;font:15px/1.45 "Segoe UI","Microsoft YaHei",sans-serif}
+.edit input:focus,.edit select:focus{outline:2px solid #138573;outline-offset:1px}
+.edit input::placeholder{font-size:13px;color:#657c89}
+.edit .wide{grid-column:1/-1}
+#recipe.invalid{background:#fff4de;border-color:#c58625;color:#843d10}
+#recipe.invalid button{display:none}
+nav a:first-child{background:var(--mint);padding:0 10px;border-radius:5px}
+@media(max-width:640px){.edit{grid-template-columns:1fr}}
+@media print{#plots{display:none}}
 </style>
 </head>
 <body>
 <main>
 <header>
 <svg viewBox="0 0 380 184" preserveAspectRatio="xMaxYMid slice" fill="none" aria-hidden="true">
-<defs><linearGradient id="flow"><stop stop-color="#236076" stop-opacity="0"/><stop stop-color="#83e7d7" offset="1"/></linearGradient>
+<defs><linearGradient id="flowLines"><stop stop-color="#236076" stop-opacity="0"/><stop stop-color="#83e7d7" offset="1"/></linearGradient>
 <path id="line" d="M0 0 C115 0 150 105 243 37 S339 18 399 23"/></defs>
-<g stroke="url(#flow)" stroke-width="1.6"><use href="#line" y="-6"/><use href="#line" y="6"/><use href="#line" y="18"/><use href="#line" y="30"/><use href="#line" y="42"/><use href="#line" y="54"/><use href="#line" y="66"/><use href="#line" y="78"/><use href="#line" y="90"/><use href="#line" y="102"/><use href="#line" y="114"/><use href="#line" y="126"/><use href="#line" y="138"/><use href="#line" y="150"/></g>
+<g stroke="url(#flowLines)" stroke-width="1.6"><use href="#line" y="-6"/><use href="#line" y="6"/><use href="#line" y="18"/><use href="#line" y="30"/><use href="#line" y="42"/><use href="#line" y="54"/><use href="#line" y="66"/><use href="#line" y="78"/><use href="#line" y="90"/><use href="#line" y="102"/><use href="#line" y="114"/><use href="#line" y="126"/><use href="#line" y="138"/><use href="#line" y="150"/></g>
 </svg>
 <div>FLUENT AUTO CFD <span>0.5.0</span></div>
-<h1>从已有 Case 开始计算</h1>
+<h1>Fluent 计算与出图</h1>
 <p>独立工作流 · Windows x64 便携命令行 · 可选项目级 Skill</p>
 </header>
-<nav aria-label="快速定位"><a href="#read">检查文件</a><a href="#plan">选择模式</a><a href="#solve">计算与暂停</a><a href="#export">查看结果</a><a href="#skill">安装 Skill</a></nav>
+<nav aria-label="快速定位"><a href="#plots">离线出图命令</a><a href="#read">检查文件</a><a href="#plan">选择模式</a><a href="#solve">启动求解</a><a href="#watch">监看与续算</a><a href="#export">报告与 Excel</a><a href="#skill">安装 Skill</a></nav>
 
 <section id="read">
 <h2><b>01</b>解压并检查输入</h2>
 <p>完整解压工作流压缩包，在含 <code>AutoCFD</code> 和 <code>Skill</code> 的文件夹打开 PowerShell。保留 <code>_internal</code>。控制台无需另装 Python、Excel 或 AI。只查文件和归档时无需 Fluent。</p>
-<p>把下面的目录和文件名换成自己的。以下命令按顺序在同一个终端运行。</p>
+<p><strong>只想出图或导出 Excel，直接用<a href="#plots">离线命令生成器</a>。</strong> 准备计算则按 01 至 05 依次操作，改成实际目录和文件名。示例默认在同一 PowerShell 会话执行。</p>
 <pre>&#36;cli = '.\AutoCFD\AutoCFD.exe'
 &amp; $cli --version
 $root = 'D:\CFD'
@@ -95,50 +108,137 @@ $files = @('--case', "$root\model.cas.h5", '--data', "$root\model.dat.h5")
 <p><code>plan.auto_time</code> 给出起点、终点、步长来源和预算。<code>trial</code> 仅为短试算，<code>limited</code> 表示预算只覆盖部分目标。程序无法仅凭残差判定物理过程已经结束。</p>
 <p>需要自行调整时，在<strong>瞬态参数</strong>后追加下行，再重新预检和规划。示例从当前时刻再推进 0.01 秒，名义步长为 0.0001 秒，每 10 个名义步保存一段。自适应时实际步长可能更小。</p>
 <pre>$opt += @('--duration','0.01','--dt','0.0001','--checkpoint','10')</pre>
-<p>可另用 <code>--min-dt</code> 和 <code>--max-dt</code> 设定步长范围。运行中的命令行作业按已生成计划执行。变更目标时先暂停保存，以最后一组已保存的 Case/Data 为起点重新规划。</p></details>
-<p><strong>先预检并查看计划。</strong> 每次都用新目录。预检不会消耗求解许可，也无法验证许可是否可用。</p>
+<p>要从当前时刻算到指定的绝对时刻，将前两个参数换成 <code>'--end-time','0.03'</code>。例如从 0.02 秒再算 0.01 秒即到达 0.03 秒。新增时长、绝对终点和名义步数 <code>--steps</code> 只选一种。可另用 <code>--min-dt</code>、<code>--max-dt</code> 限定步长。运行中需更改时先暂停保存。</p></details>
+<p><strong>预检并查看首段计划。</strong> 不复制大文件，不启动 Fluent。预检检查启动器和资源，实际许可在启动时验证。</p>
 <pre>&amp; $cli discover
-&amp; $cli case preflight @files @opt --out-root $root
-&amp; $cli case plan @files @opt --output "$root\plan01"</pre>
-<p class="tip">检查 <code>blocking_reasons</code>、<code>warnings</code>、时间目标和 <code>preview\run.jou</code>。有阻断项时先解决。原生求解需本机 Fluent 和许可。原生测试版本为 2022 R1 Build 10213。其他版本需明确启用试验模式并独立验证。</p>
+$check = &amp; $cli case preflight @files @opt --out-root $root | ConvertFrom-Json
+$check.warnings
+$check.blocking_reasons
+if ($LASTEXITCODE -or $check.status -ne 'ready') { throw '请先解决预检问题' }
+$plan = &amp; $cli case plan @files @opt --dry-run --show-journal | ConvertFrom-Json
+if ($LASTEXITCODE -or !$plan.plan_sha256 -or $plan.plan_sha256 -ne $check.plan_sha256) { throw '需要重新核对计划' }
+$plan.plan
+$plan.first_segment
+$plan.journal_text</pre>
+<p class="tip">单独预览时可只执行 <code>case plan</code>。要生成文件可将 <code>--dry-run</code> 换成 <code>--output "$root\plan01"</code>，查看 <code>preview\run.jou</code>。原生验证覆盖 2022 R1 Build 10213。其他版本需显式开启实验模式并独立验证。</p>
 </section>
 
 <section id="solve">
-<h2><b>03</b>启动并管理本次计算</h2>
-<p>确认文件可信、预检可用且计划正确后再执行。工作流在独立副本上运行，核对几何、边界与物理设置。已有 UDF 要先审查源码和挂接。发现其他 Fluent 会话时，受管求解会阻止新启动。</p>
-<pre>&amp; $cli case solve @files @opt --output "$root\run01"</pre>
-<details><summary>查询状态、暂停保存、继续或放弃未保存段</summary>
-<p>另开一个 PowerShell，进入相同目录，用下面一行查看进度。</p>
-<pre>.\AutoCFD\AutoCFD.exe case status 'D:\CFD\run01'</pre>
-<p>把 <code>status</code> 换成 <code>pause</code> 可在下个报告边界保存退出，换成 <code>diagnose</code> 可查异常。只有明确要放弃当前未保存段时才用 <code>stop</code>。确认状态为 <code>paused</code> 后，可按原目标续算至新目录。</p>
-<pre>.\AutoCFD\AutoCFD.exe case resume 'D:\CFD\run01' --output 'D:\CFD\run02'</pre>
-</details>
+<h2><b>03</b>启动已核对的计划</h2>
+<p>确认输入可信、预检通过并核对 Journal 和时间预算后再执行。实际计算需要 Fluent 和许可。程序在副本上求解，核对几何、边界和物理设置。已有 UDF 需先审查源码与挂接。检测到其他 Fluent 会话时受管求解会阻止新启动。</p>
+<pre>if ($check.status -ne 'ready' -or !$plan.plan_sha256 -or $plan.plan_sha256 -ne $check.plan_sha256) { throw '请先核对计划' }
+$run = "$root\run01"
+&amp; $cli case solve @files @opt --plan-sha256 $plan.plan_sha256 --output $run</pre>
+<p class="tip">输入、数值策略或首段 Journal 改变后，需重新预检并核对。每次使用新的输出目录。后续实际调整以归档为准。</p>
+</section>
+
+<section id="watch">
+<h2><b>04</b>监看、暂停与续算</h2>
+<p>启动后另开 PowerShell，进入同一解压目录。下方用独立监看目录记录样本，打开 <code>watch01\index.html</code> 看残差、物理时刻、步长、CPU 和内存。实时观测可能回退，以已保存点为准。</p>
+<pre>.\AutoCFD\AutoCFD.exe case status 'D:\CFD\run01' --watch --dashboard 'D:\CFD\watch01'</pre>
+<p class="tip">在观察终端按 Ctrl+C 只结束观察。去掉 <code>--watch --dashboard 目录</code> 可查询一次。心跳过期时核对实际作业状态。用 <code>case diagnose</code> 检查异常。</p>
+<details><summary>暂停保存，调整目标时刻或步长后再继续</summary>
+<p>需要保存进度时运行下行。等待当前名义区间完成、写盘和检查结束。收到 <code>requested</code> 后继续查询状态，确认 <code>paused</code> 才能续算。最后一段可能直接完成。</p>
+<pre>.\AutoCFD\AutoCFD.exe case pause 'D:\CFD\run01'</pre>
+<p>以下在暂停完成的原终端中操作。默认继续原计划。瞬态需要修改时，去掉示例行开头的 <code>#</code> 并替换数值。示例指定绝对终点和名义步长。仍受原有步长范围和剩余预算约束。</p>
+<pre>$change = @()
+# $change = @('--end-time','0.03','--dt','0.00005')
+$next = &amp; $cli case resume $run @change --dry-run --show-journal | ConvertFrom-Json
+if ($LASTEXITCODE -or !$next.plan_sha256) { throw '请检查暂停点和目标' }
+$next.time_window
+$next.journal_text</pre>
+<p>确认续算设置后写入新目录。带 UDF 的作业须重新核对源码，实际执行需显式授权已归档 UDF。</p>
+<pre>$child = "$root\run02"
+&amp; $cli case resume $run @change --plan-sha256 $next.plan_sha256 --output $child
+if (!$LASTEXITCODE) { &amp; $cli case verify $child --parent $run }</pre>
+<p>仅在确定放弃当前未保存段时使用 <code>case stop</code>。直接停止不保证可恢复。仅控制本次受管作业。</p></details>
 </section>
 
 <section id="export">
-<h2><b>04</b>查看结果与导出数据</h2>
-<p>对有 <code>case-manifest.json</code> 的已保存归档，按需选择命令。再次运行时换用新的输出目录。</p>
+<h2><b>05</b>在同一目录查看报告和 Excel</h2>
+<p>已有 <code>case-manifest.json</code> 时从这里开始。按实际情况把 <code>run01</code> 换成原归档或续算归档。首次导出汇总，第二次可单独复核。</p>
 <pre>$run = "$root\run01"
-&amp; $cli case verify $run
-&amp; $cli case report $run --plots --output "$root\report01"
-&amp; $cli case workbook $run --every 5 --output "$root\tables01"</pre>
-<table><tr><th>报告与场图</th><td><code>report01\index.html</code> 包含残差、监测量和适用的场图。流线展示截面内的速度投影。</td></tr>
-<tr><th>Excel 汇总</th><td><code>tables01\monitors.xlsx</code> 包含监测、面区与残差。示例每 5 个实际物理步或稳态迭代抽取记录，保留末点。改成 1 可导出所有监测点。详细内迭代见 <code>report01\residuals.csv</code>。</td></tr>
-<tr><th>指定面区曲线</th><td>先用 <code>probe</code> 查名称。下例读取保存点，打开 <code>trend01\index.html</code> 看趋势。没有配套归档时可按先后顺序重复传入 <code>--pair Case文件 Data文件</code> 代替 <code>$run</code>。</td></tr></table>
-<pre>&amp; $cli case history $run --zone outlet --field temperature --metric mass --output "$root\trend01"</pre>
-<div class="alert"><b>看到 review_required 时请保留复核标记。</b> 归档可重放只表示记录自洽。请结合物理量、收支、步长敏感性和复开结果判断。</div>
+$result = &amp; $cli case review $run --statistics --every 5 --output "$root\review01" | ConvertFrom-Json
+if ($LASTEXITCODE -or !$result.review_sha256) { throw '请核对归档和导出目录' }
+$result.status
+$result.index</pre>
+<table><tr><th>报告入口</th><td>打开 <code>review01\index.html</code>，查看求解设置、残差、收支和待复核项。</td></tr>
+<tr><th>监测工作簿</th><td><code>workbook\monitors.xlsx</code> 每 5 个实际物理步或稳态迭代抽取一次，保留末点。统计使用抽样前记录。瞬态可换成 <code>--every-seconds 0.001</code> 按物理时间抽取。</td></tr>
+<tr><th>原始监测表</th><td><code>report\monitors.csv</code>、<code>report\residuals.csv</code> 和 <code>report\zone-fluxes.csv</code>。可用 <code>case plot</code> 重新绘图。</td></tr>
+<tr><th>指定面的趋势</th><td>导出时追加实际存在的 <code>--zone outlet --field temperature --source c0 --metric mass</code>。示例按质量流率绝对值加权相邻单元温度。结果在 <code>history\index.html</code>。</td></tr></table>
+<div class="alert"><b>保留 review_required 的具体原因。</b> 记录可以重放，还需结合守恒、物理量、步长敏感性和独立复开判断。</div>
+<details><summary>复核先前保存的结果</summary>
+<pre>&amp; $cli case review $run --verify "$root\review01" --review-sha256 $result.review_sha256 --manifest-sha256 $result.manifest_sha256</pre>
+<p>保留首次可信导出的两个摘要。相同绘图环境可追加 <code>--regenerate-plots</code> 对照图片。没有可信摘要时只能核验自洽性。<code>--strict</code> 遇到暂停、需复核或缺测时返回非零。</p></details>
 <details><summary>回流与传质场怎么复核</summary>
 <p>用流入量、流出量及对应面积评估回流。出口净流出仍可能伴随局部流入。对支持的三维 V221 VOF/Lee 已存 CFF 文件对，可把 <code>$files</code> 指向同一时刻的目标文件，再运行下行。</p>
 <pre>&amp; $cli case phase-audit @files --output "$root\phase01"</pre>
 <p>查看 <code>port-directions.csv</code>、<code>lee-sources.csv</code> 与 <code>lee-exceptions.csv</code>。保留原始传质场与公式重构的差异。Eulerian 壁面沸腾请查报告里的分相与壁面热量。两者的判据不能互换。</p></details>
 </section>
+<section id="plots" hidden>
+<h2><b>出图</b>生成一条离线命令</h2>
+<p class="tip">在解压后的 <code>FluentAutoCFD</code> 文件夹中打开 PowerShell，按实际情况填写下方内容，再复制命令执行。此页只生成文字，不读取文件或联网。所有输出放在新目录。</p>
+<div class="edit">
+<label class="wide">要完成的操作
+<select id="task">
+<optgroup label="已有 Case 和 Data">
+<option value="faceList">查看可用面区和面字段</option>
+<option value="faces">面区分布图与交互查看</option>
+<option value="cellList">查看可用单元区和单元场</option>
+<option value="slice">截面云图、流线与剖线</option>
+</optgroup>
+<optgroup label="多个保存点">
+<option value="catalog">列出目录里的成组存档</option>
+<option value="history">面区历史曲线</option>
+<option value="frames">同色标逐帧截面</option>
+</optgroup>
+<optgroup label="日志、表格和归档">
+<option value="log">日志残差和数据表</option>
+<option value="columns">查看监测表列名</option>
+<option value="plot">用表格数据绘图</option>
+<option value="review">汇总归档、报告和 Excel</option>
+</optgroup>
+</select></label>
+<label data-on="pair" class="wide">Case 文件<input id="casePath" value="D:\CFD\model.cas.h5" spellcheck="false"></label>
+<label data-on="pair" class="wide">配套 Data 文件<input id="dataPath" value="D:\CFD\model.dat.h5" spellcheck="false"></label>
+<label data-on="series">保存序列来自<select id="origin"><option value="run">受管作业归档</option><option value="dir">同一文件夹的 CFF 文件对</option></select></label>
+<label data-on="run">作业归档目录<input id="runPath" value="D:\CFD\run01" spellcheck="false"></label>
+<label data-on="dir">保存目录<input id="dirPath" value="D:\CFD\saves" spellcheck="false"></label>
+<label data-on="log" class="wide">Fluent 日志<input id="logPath" value="D:\CFD\fluent.trn" spellcheck="false"></label>
+<label data-on="table" class="wide">有列名的监测表<input id="tablePath" value="D:\CFD\monitors.csv" spellcheck="false"></label>
+<label data-on="plot">横轴列名<input id="colX" value="time_s" spellcheck="false"></label>
+<label data-on="plot">纵轴列名<input id="colY" value="net_mass_kg_s" spellcheck="false"></label>
+<label data-on="plot">横轴含义<select id="clock"><option value="plain">一般坐标或迭代号</option><option value="time">物理时间（秒）</option></select></label>
+<label data-on="plot">纵轴比例<select id="yscale"><option value="linear">线性</option><option value="log">对数（须非负）</option></select></label>
+<label data-on="face">面区名<input id="faceZone" value="outlet" spellcheck="false"></label>
+<label data-on="face">数值来源<select id="source"><option value="native">面原值</option><option value="c0">C0 邻接单元</option><option value="c1">C1 邻接单元</option></select></label>
+<label data-on="history">加权或统计方式<select id="metric"><option value="auto">自动（积分量求和）</option><option value="surface">面积或长度加权</option><option value="mass">质量流量绝对值加权</option><option value="positive-mass">正向质量流量加权</option><option value="negative-mass">负向质量流量加权</option><option value="min">最小值</option><option value="max">最大值</option></select></label>
+<label data-on="cell">单元区名（可留空）<input id="cellZone" placeholder="按单元区列表填写" spellcheck="false"></label>
+<label data-on="field">物理量字段<input id="quantity" value="temperature" spellcheck="false"></label>
+<label data-on="field">相域（按清单填写）<input id="phase" value="phase-1" spellcheck="false"></label>
+<label data-on="cell">截面法向<select id="axis"><option value="auto">自动选面或原生二维</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+<label data-on="fixed">截面位置（米，可留空）<input id="position" placeholder="例如 0.012，也可为负值"></label>
+<label data-on="cell">流线<select id="flow"><option value="none">只画标量</option><option value="add">叠加面内流线</option></select></label>
+<label data-on="velocity">速度相域（默认跟随标量）<input id="velocityPhase" placeholder="有混合速度时可填 mixture" spellcheck="false"></label>
+<label data-on="slice">沿线剖面（可留空）<input id="profile" placeholder="例如 x=auto 或 z=0.001" spellcheck="false"></label>
+<label data-on="frames">每隔多少个保存帧取样<input id="frameStep" inputmode="numeric" value="1"></label>
+<label data-on="review">Excel 间隔（实际步或迭代）<input id="bookStep" inputmode="numeric" value="1"></label>
+<label data-on="render">图片格式<select id="fmt"><option value="png">PNG</option><option value="pdf">PNG + PDF</option><option value="svg">PNG + SVG</option><option value="both">PNG + PDF + SVG</option></select></label>
+<label data-on="render">分辨率（dpi）<select id="density"><option>160</option><option>300</option><option>450</option></select></label>
+<label data-on="render" class="wide">新输出目录<input id="destPath" value="D:\CFD\figures01" spellcheck="false"></label>
+</div>
+<p id="intent" class="tip"></p>
+<pre id="recipe" aria-live="polite">请选择操作</pre>
+<p id="tip" class="tip"></p>
+</section>
+
 <section id="skill">
 <h2>可选安装 · 项目级 Skill</h2>
 <p>直接使用上面的控制台可跳过这一步。完整 Python 工作流另含网格配置、批量工况和扩展后处理。已有同名 Skill 时安装器会停止，避免覆盖。</p>
 <details><summary>在项目中安装并检查环境</summary>
 <p>使用 64 位 Python 3.12，建议在独立虚拟环境中操作。替换目标项目路径。安装器只校验和解包。依赖安装需要可用包源，离线机请预先准备匹配的 wheel。</p>
 <pre>$skills = 'D:\CFD\project\.agents\skills'
-python -B .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.5.0.zip --skills-dir $skills
+python -I -B -S .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.5.0.zip --skills-dir $skills
 if ($LASTEXITCODE) { throw '请检查安装目标和校验结果' }
 $homeCFD = Join-Path $skills 'fluent-auto-cfd'
 python -m pip install -r "$homeCFD\requirements-case.txt"
@@ -149,17 +249,16 @@ python -B "$homeCFD\scripts\auto_cfd.py" case --help</pre>
 <p>在含交付的 <code>.bundle</code> 文件的目录运行。无需远程仓库或 GitHub 登录。</p>
 <pre>git clone --single-branch -b feature/skill-core .\fluent-auto-cfd-0.5.0.bundle .\workflow-source</pre></details>
 </section>
-<footer>更多选项见 AutoCFD\README.md 或任一命令后的 --help。全部操作由你在本机执行。</footer>
+<footer>更多选项请查 AutoCFD\README.md 或命令后的 --help。出图细节见 AutoCFD\fluent-auto-cfd\references\field-visualization.md。</footer>
 </main>
 <script>
 for (const block of document.querySelectorAll("pre")) {
-  const code = block.textContent;
   const copy = document.createElement("button");
   copy.type="button";
   copy.textContent="复制";
   copy.addEventListener("click",async()=>{
     try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(block.firstChild.textContent);
       copy.textContent="已复制";
     } catch {
       const r=document.createRange(),s=getSelection();
@@ -172,6 +271,124 @@ for (const block of document.querySelectorAll("pre")) {
   });
   block.appendChild(copy);
 }
+const byId = (id)=>document.getElementById(id);
+const val = (id)=>byId(id).value.trim();
+const command = byId("recipe");
+const quote = (s)=>{
+  if (!s || /^-/.test(s) || /[\u0000-\u001f\u007f-\u009f\u2018-\u201f\u2028-\u202e\u2066-\u2069]/u.test(s)) throw Error("请补齐必填项，使用普通引号，并检查名称开头的连字符或换行。");
+  return "'"+s.replaceAll("'","''")+"'";
+};
+const arg = (id)=>quote(val(id));
+const positive = id=>{
+  const s=val(id);
+  if (!/^[1-9][0-9]*$/.test(s)||!Number.isSafeInteger(Number(s))) throw Error("采样间隔需要填写正整数。");
+  return s;
+};
+const number = (s)=>{
+  if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?$/.test(s)||!Number.isFinite(Number(s))) throw Error("请用米填写有限的截面或剖线坐标。");
+  return s;
+};
+const help={
+  faceList:"在 face_fields 中找到面区名、相域、来源和字段。要查看壁面或端口，请选面区分布图。",
+  cellList:"查找单元区、字段和相域。适合温度、压力和相分数等空间分布。",
+  catalog:"按文件内时钟核对配对与顺序。请把同一算例连续保存的文件放在一个目录中。",
+  columns:"先确认精确列名。若同一时刻有多行，作图时另加 --where 列名 值 选一条序列。",
+  faces:"使用面区字段清单中的名称。C0、C1 是邻接单元值，原生面值需在保存文件中存在。",
+  history:"请按面区清单选择。保存点必须来自同一连续计算，面区与物理模型保持一致。",
+  slice:"二维使用自动模式。三维可指定法向与位置，剖线的固定轴须在截面内。流线需要对应的速度分量。",
+  frames:"同一模型至少两个保存点。各帧共用色标，保留首尾。播放进度按保存点切换。",
+  log:"解析整份日志，导出数据表并绘制最近连续窗口的残差。",
+  plot:"横轴须严格递增。表格保留原始行号，缺测不补零。重复 --y 可以增加曲线，同单位可加 --combine 共用坐标轴。",
+  review:"仅适用于包含 case-manifest.json 的受管归档。统计使用抽样前记录。"
+};
+function recipe(){
+  command.firstChild.textContent="命令尚未生成，请检查输入。";
+  command.querySelector("button").disabled=true;
+  const task=val("task");
+  const selected = new Set([task]);
+  const is=(...items)=>items.includes(task);
+  if (is("faceList","cellList","faces","slice")) selected.add("pair");
+  if (is("faces","history")) selected.add("face");
+  if (is("frames","slice")) {
+    selected.add("cell");
+    if(val("flow")==="add") selected.add("velocity");
+    if(val("axis")!=="auto") selected.add("fixed");
+  }
+  if (selected.has("face")||selected.has("cell")) selected.add("field");
+  if (is("frames","history")) {selected.add("series");selected.add(val("origin"));}
+  if (is("catalog")) selected.add("dir");
+  if (is("review")) selected.add("run");
+  if (is("plot","columns")) selected.add("table");
+  if (selected.has("field")||is("plot","log","review")) selected.add("render");
+  for(const label of document.querySelectorAll(".edit [data-on]")) {
+    label.hidden=!selected.has(label.dataset.on);
+    for(const elem of label.querySelectorAll("input,select")) elem.disabled=label.hidden;
+  }
+  byId("intent").textContent=help[task];
+  const code=command.firstChild;
+  const btn=command.querySelector("button");
+  try {
+    const args=["& '.\\AutoCFD\\AutoCFD.exe' case",({columns:"plot",cellList:"slice",faceList:"probe"})[task]||task];
+    if(selected.has("pair")) args.push("--case",arg("casePath"),"--data",arg("dataPath"));
+    if(selected.has("run")) args.push(arg("runPath"));
+    if(selected.has("dir")){
+      if(!is("catalog")) args.push("--series-dir");
+      args.push(arg("dirPath"));
+    }
+    if(is("catalog")) args.push("--strict");
+    if(is("faceList","cellList")) args.push("--list-fields");
+    if(is("log")) args.push(arg("logPath"),"--full","--plots");
+    if(selected.has("table")) args.push(arg("tablePath"));
+    if(is("columns")) args.push("--list-columns");
+    if(is("plot")){
+      if(val("colX")===val("colY")) throw Error("请为横轴和纵轴选择不同的列。");
+      args.push("--x",arg("colX"),"--y",arg("colY"));
+      if(val("clock")==="time") args.push("--time-s");
+      if(val("yscale")==="log") args.push("--log-y");
+    }
+    if(selected.has("face")) args.push("--zone",arg("faceZone"),"--source",val("source"));
+    if(is("faces")) args.push("--viewer","--distribution","--csv");
+    if(is("history")) args.push("--metric",val("metric"),"--plots","--statistics");
+    if(is("review")) args.push("--every",positive("bookStep"),"--statistics");
+    if(selected.has("field")) args.push("--field",arg("quantity"),"--phase",arg("phase"));
+    if(selected.has("cell")){
+      if(val("cellZone")) args.push("--zone",arg("cellZone"));
+      if(selected.has("fixed")) {
+        args.push("--axis",val("axis"));
+        if(val("position")) args.push("--position-m="+number(val("position")));
+      }
+      if(selected.has("velocity")){
+        args.push(is("slice")?"--overlay":"--streamlines");
+        if(val("velocityPhase")) args.push("--velocity-phase",arg("velocityPhase"));
+      }
+      if(is("frames")) args.push("--every",positive("frameStep"),"--statistics");
+      if(is("slice")&&val("profile")){
+        const p=val("profile").split("=");
+        if(p.length!==2 || !/^[xyz]$/.test(p[0]) || p[0]===val("axis")) throw Error("剖线请填写截面内的另一轴，例如 x=auto 或 z=0.001。");
+        if(p[1]!=="auto") number(p[1]);
+        args.push("--profile-at",arg("profile"));
+      }
+    }
+    if(selected.has("render")){
+      args.push("--dpi",val("density"));
+      for(const fmt of ["svg","pdf"]) if([fmt,"both"].includes(val("fmt"))) args.push("--format",fmt);
+      args.push("--output",arg("destPath"));
+    }
+    code.textContent=args.join(" ");
+    command.classList.remove("invalid");
+    btn.disabled=false;
+    byId("tip").textContent=selected.has("render")?(is("log")?"结果写入所选目录，请查看 log.json、CSV 和残差图。":"执行完成后打开新目录中的 index.html。下次导出请换一个新目录。"):"查询结果直接显示在终端。";
+  } catch (err){
+    code.textContent=err.message;
+    btn.disabled=true;
+    command.classList.add("invalid");
+    byId("tip").textContent="";
+  }
+}
+byId("plots").addEventListener("input",recipe);
+byId("plots").addEventListener("change",recipe);
+recipe();
+byId("plots").hidden=false;
 </script>
 </body>
 </html>
