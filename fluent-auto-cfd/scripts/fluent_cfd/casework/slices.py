@@ -13,12 +13,13 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from ..results import document
-from . import caseio, fields, probe, profiles, section, surfaces
+from . import caseio, cell_stats, field_pair, fields, probe, profiles, section, surfaces
 from .figure_export import ExportError, export_options, settings
 from .storage import bound, canonical, directory, read_json, signature, staged_output
 
 SCHEMA = "fluent-cell-sections/v1"
 MANIFEST = "slice.json"
+_DELTA_STATS = ("area_weighted_mean_abs", "area_weighted_rms", "max_abs", "max_abs_cell_id")
 _STATS = (
     "field",
     "unit",
@@ -55,6 +56,8 @@ def _settings(args):
             or args.axis != "auto"
             or args.limits
             or args.slice_sha256
+            or args.reference
+            or args.reference_sha256
             or args.dpi is not None
             or args.formats
             or not args.plots
@@ -65,6 +68,12 @@ def _settings(args):
         raise ValueError("Use --list-fields, a new --output folder or --verify")
     if args.slice_sha256 and not args.verify:
         raise ValueError("--slice-sha256 requires --verify")
+    if args.reference_sha256 and not args.reference:
+        raise ValueError("--reference-sha256 requires --reference")
+    if args.reference and args.streamlines:
+        raise ValueError(
+            "Use --field speed for speed changes or --overlay for current flow on the difference"
+        )
     if not keys and not args.streamlines:
         raise ValueError("Choose at least one --field or --streamlines. See --list-fields")
     if args.overlay and (args.streamlines or not args.plots):
@@ -103,6 +112,7 @@ def _settings(args):
         "profiles": profiles.parse(args.profile_at),
         "range": args.limits,
         "csv": args.csv,
+        **({"comparison": True} if args.reference else {}),
     }
 
 
@@ -119,7 +129,7 @@ def _row(key, z, cut, values, areas, valid):
     mean = scale * math.fsum((v / scale) * (area / total))
     if not math.isfinite(mean) or not math.isfinite(total) or total <= 0:
         raise ValueError("Invalid section measurement")
-    return dict(
+    result = dict(
         zip(
             _STATS,
             [
@@ -139,6 +149,16 @@ def _row(key, z, cut, values, areas, valid):
             strict=True,
         )
     )
+    if key.startswith("delta_"):
+        stats = cell_stats.moments(v, area)
+        extreme = int(np.argmax(np.abs(v)))
+        result.update(
+            area_weighted_mean_abs=stats["weighted_mean_abs"],
+            area_weighted_rms=stats["weighted_rms"],
+            max_abs=abs(float(v[extreme])),
+            max_abs_cell_id=int(ids[extreme]),
+        )
+    return result
 
 
 def _numbers(cut, zones, values, areas):
@@ -222,6 +242,13 @@ def _draw(root, idx, cut, values, vector, options, phase, velocity=None, *, alia
         if overlay:
             note = f"{domain}   |   {where}. In-plane velocity from {flow}."
         limits = options["range"] if key == (requested or ["speed"])[0] else None
+        if key.startswith("delta_"):
+            if overlay:
+                note = f"{domain}   |   {where}. Current in-plane flow from {flow}."
+            if limits is None:
+                largest = float(np.nanmax(np.abs(values[key])))
+                if largest:
+                    limits = (-largest, largest)
         if limits is None and key == "vof":
             limits = (0.0, 1.0)
         if limits is not None:
@@ -286,7 +313,28 @@ def _warnings(rows):
             yield f"{section.label(k)[0]}出现非正值，请确认模型、材料、有效区域与原生数据。"
 
 
-def _build(root, case, data, bundle, options):
+def _compare_cut(ref, phase, active, cut, current):
+    reference, _ = section.sample(ref, phase, cut, active, False)
+    deltas = {}
+    columns = {}
+    warnings = []
+    for key, values in current.items():
+        other = reference[key]
+        name = "delta_" + key
+        deltas[name] = field_pair.difference(values, other)
+        columns.update({"current_" + key: values, "reference_" + key: other, name: deltas[name]})
+        for side, v in (("当前场", values), ("参考场", other)):
+            record = {
+                "scope": "combined",
+                "field": key,
+                "min": float(np.nanmin(v)),
+                "max": float(np.nanmax(v)),
+            }
+            warnings.extend(side + " · " + note for note in _warnings([record]))
+    return deltas, columns, warnings
+
+
+def _build(root, case, data, bundle, options, args):
     info = bundle["case"]
     start = probe._stamp(case), probe._stamp(data)
     keys = list(options["fields"])
@@ -306,6 +354,19 @@ def _build(root, case, data, bundle, options):
         )
         zones = section.cell_zones(reader, options["zones"])
         active = section.active_zones(reader, phase, zones, keys, bool(options["zones"]))
+        ref, reference = stack.enter_context(
+            field_pair.compare(args, bundle, reader, phase, active, options["zones"])
+        )
+        summary_keys = _STATS
+        plot_settings = options
+        field_names = keys
+        columns = keys
+        if reference:
+            clock += " minus " + reference["clock"]
+            summary_keys = (*_STATS, *_DELTA_STATS)
+            field_names = ["delta_" + key for key in keys]
+            plot_settings = {**options, "fields": field_names}
+            columns = [prefix + key for key in keys for prefix in ("current_", "reference_", "delta_")]
         velocity, moving = section.overlay_zones(reader, options["velocity_phase"], zones, active)
         ranks = dict(active)
         if moving:
@@ -318,7 +379,7 @@ def _build(root, case, data, bundle, options):
             writer.writerow(header)
             return writer
 
-        summary = table("section-summary.csv", ["section", "axis", "position_m", "phase", *_STATS])
+        summary = table("section-summary.csv", ["section", "axis", "position_m", "phase", *summary_keys])
         cells = (
             table(
                 "section-values.csv",
@@ -332,7 +393,7 @@ def _build(root, case, data, bundle, options):
                     "y_m",
                     "z_m",
                     "area_m2",
-                    *keys,
+                    *columns,
                 ],
             )
             if options["csv"]
@@ -341,7 +402,7 @@ def _build(root, case, data, bundle, options):
         if options["profiles"]:
             writers = (
                 table("profile-summary.csv", profiles.STATS),
-                table("profile-values.csv", [*profiles.COLUMNS, *keys]),
+                table("profile-values.csv", [*profiles.COLUMNS, *field_names]),
             )
         cuts = section.sections(
             arrays,
@@ -360,6 +421,10 @@ def _build(root, case, data, bundle, options):
             values, vector = section.sample(reader, phase, cut, active, options["streamlines"] or reuse)
             if velocity and not reuse:
                 _, vector = section.sample(reader, velocity, cut, {"speed": moving}, True)
+            if ref is not None:
+                values, details, initial_warnings = _compare_cut(ref, phase, active, cut, values)
+            else:
+                details, initial_warnings = values, []
             rows = list(_numbers(cut, zones, values, areas))
             for row in rows:
                 summary.writerow(
@@ -368,11 +433,12 @@ def _build(root, case, data, bundle, options):
                         axis,
                         point,
                         phase,
-                        *(probe._label(row[k]) if k == "zone" and row[k] else row[k] for k in _STATS),
+                        *(probe._label(row[k]) if k == "zone" and row[k] else row[k] for k in summary_keys),
                     ]
                 )
             if cells:
-                _cells(cells, i, cut, zones, values, areas, centers)
+                _cells(cells, i, cut, zones, details, areas, centers)
+            del details
             if options["streamlines"] or velocity or (options["profiles"] and options["plots"]):
                 cut["neighbors"] = section.neighbors(arrays, cut)
             images, notes = (
@@ -382,7 +448,7 @@ def _build(root, case, data, bundle, options):
                     cut,
                     values,
                     vector,
-                    options,
+                    plot_settings,
                     phase,
                     velocity,
                     aliases=reader.aliases,
@@ -391,6 +457,7 @@ def _build(root, case, data, bundle, options):
                 if options["plots"]
                 else ([], [])
             )
+            notes.extend(initial_warnings)
             notes.extend(_warnings(rows))
             lines = []
             if options["profiles"]:
@@ -448,6 +515,7 @@ def _build(root, case, data, bundle, options):
             for k in (("iteration", "step", "time_s") if info["mode"] == "transient" else ("iteration",))
         },
         "selection": options,
+        **({"reference": reference} if reference else {}),
         "sections": records,
         "limits": [
             "Native cell values on planar polygon intersections. No nodal interpolation.",
@@ -489,6 +557,10 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
         emit(
             f"<p>{clock}　{escape(meta['phase_label'])}　{len(meta['sections'])} 个截面　{escape(meta['status'])}</p>"
         )
+        if ref := meta.get("reference"):
+            emit(
+                f"<p><b>变化量为当前场减参考场。</b>参考场 {escape(ref['clock'])}。同网格按原生单元号配对。速度大小变化是两个速率之差。叠加流线取当前场。</p>"
+            )
         links = [("section-summary.csv", "截面统计"), (MANIFEST, "输入与校验清单")]
         if meta["selection"]["profiles"]:
             links.extend([("profile-summary.csv", "沿线统计"), ("profile-values.csv", "逐区间明细")])
@@ -535,6 +607,12 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
             for warning in entry["warnings"]:
                 emit(f'<p class="warn">{escape(warning)}</p>')
             table([row for row in entry["summary"] if row["scope"] == "combined"])
+            if meta.get("reference"):
+                for row in entry["summary"]:
+                    if row["scope"] == "combined":
+                        emit(
+                            f"<p>{section.label(row['field'])[0]}　面积加权平均绝对值 {row['area_weighted_mean_abs']:.8g}　均方根 {row['area_weighted_rms']:.8g}　最大绝对值 {row['max_abs']:.8g}（单元 #{row['max_abs_cell_id']}）</p>"
+                        )
             emit("<details><summary>按单元区查看</summary>")
             table([row for row in entry["summary"] if row["scope"] == "zone"])
             emit('</details><div class="grid">')
@@ -602,7 +680,7 @@ def run(args):
         else:
             root = args.output.resolve()
             stage = stack.enter_context(staged_output(args.output, MANIFEST))
-        meta = _build(stage, case, data, bundle, options)
+        meta = _build(stage, case, data, bundle, options, args)
         if stamps != (probe._stamp(case), probe._stamp(data)):
             raise ValueError("Input changed during export")
         if checking:
@@ -625,6 +703,7 @@ def run(args):
         "overlay_velocity_phase": meta["overlay_velocity_phase"],
         "output": str(root),
         "slice_sha256": digest,
+        **({"reference": meta["reference"]} if "reference" in meta else {}),
         "verified": checking,
         "integrity": "pinned" if args.slice_sha256 else "self_consistency",
         "sections": [

@@ -149,6 +149,9 @@ _EXTRA = {
 
 
 def label(key):
+    if key.startswith("delta_"):
+        chinese, english, _ = _LABELS[key[6:]]
+        return chinese + "变化量", "Δ " + english, "coolwarm"
     return _LABELS[key]
 
 
@@ -157,6 +160,7 @@ def variable(key):
 
 
 def unit(key):
+    key = key.removeprefix("delta_")
     return "m/s" if key == "speed" else variable(key)[1]
 
 

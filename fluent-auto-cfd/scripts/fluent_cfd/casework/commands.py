@@ -126,6 +126,17 @@ def _figure_args(cmd):
     )
 
 
+def _reference(cmd):
+    cmd.add_argument(
+        "--reference",
+        nargs=2,
+        type=Path,
+        metavar=("CASE", "DATA"),
+        help="report current minus reference on an identical mesh and model",
+    )
+    cmd.add_argument("--reference-sha256", nargs=2, metavar=("CASE_HASH", "DATA_HASH"))
+
+
 def _sequence_inputs(cmd):
     _statistics(cmd)
     cmd.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
@@ -327,14 +338,7 @@ def register(actions):
         metavar=("LOW", "HIGH"),
         help="quantify measured amounts outside an inclusive band, for one field",
     )
-    cells.add_argument(
-        "--reference",
-        nargs=2,
-        type=Path,
-        metavar=("CASE", "DATA"),
-        help="report current minus reference on an identical mesh and model",
-    )
-    cells.add_argument("--reference-sha256", nargs=2, metavar=("CASE_HASH", "DATA_HASH"))
+    _reference(cells)
     cells.add_argument(
         "--no-plots",
         action="store_false",
@@ -365,6 +369,7 @@ def register(actions):
 
     plane = subs.add_parser("slice", help="inspect CFF cell fields or render native 2-D and 3-D sections")
     _source(plane)
+    _reference(plane)
     _figure_args(plane)
     plane.add_argument(
         "--list-fields",
