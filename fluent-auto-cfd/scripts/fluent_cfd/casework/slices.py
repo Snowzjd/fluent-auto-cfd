@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from ..results import document
-from . import caseio, fields, probe, section, surfaces
+from . import caseio, fields, probe, profiles, section, surfaces
 from .figure_export import ExportError, export_options, settings
 from .storage import bound, canonical, directory, read_json, signature, staged_output
 
@@ -47,6 +47,7 @@ def _settings(args):
             or args.verify
             or args.csv
             or args.streamlines
+            or args.profile_at
             or fractions
             or positions
             or args.axis != "auto"
@@ -91,6 +92,7 @@ def _settings(args):
         "plots": args.plots,
         "figure_export": settings(args.plots, args.dpi, args.formats),
         "streamlines": args.streamlines,
+        "profiles": profiles.parse(args.profile_at),
         "range": args.limits,
         "csv": args.csv,
     }
@@ -303,6 +305,11 @@ def _build(root, case, data, bundle, options):
             if options["csv"]
             else None
         )
+        if options["profiles"]:
+            writers = (
+                table("profile-summary.csv", profiles.STATS),
+                table("profile-values.csv", [*profiles.COLUMNS, *keys]),
+            )
         cuts = section.sections(
             arrays,
             reader,
@@ -310,6 +317,7 @@ def _build(root, case, data, bundle, options):
             axis=options["axis"],
             fractions=options["fractions"],
             positions=options["positions_m"],
+            profile_axes={v["axis"] for v in options["profiles"]},
         )
         for i, cut in enumerate(cuts, 1):
             axis = "xyz"[cut["axis"]] if "axis" in cut else "xy"
@@ -329,12 +337,16 @@ def _build(root, case, data, bundle, options):
                 )
             if cells:
                 _cells(cells, i, cut, zones, values, areas, centers)
-            if options["streamlines"]:
+            if options["streamlines"] or (options["profiles"] and options["plots"]):
                 cut["neighbors"] = section.neighbors(arrays, cut)
             images, notes = (
                 _draw(root, i, cut, values, vector, options, phase) if options["plots"] else ([], [])
             )
             notes.extend(_warnings(rows))
+            lines = []
+            if options["profiles"]:
+                lines, issues = profiles.export(root, i, cut, zones, values, phase, options, writers)
+                notes.extend(issues)
             records.append(
                 {
                     "section": i,
@@ -344,6 +356,7 @@ def _build(root, case, data, bundle, options):
                     "unique_cells": len(np.unique(cut["cell_indices"])),
                     "summary": rows,
                     "images": images,
+                    "profiles": lines,
                     "warnings": notes,
                     "measurements_sha256": _digest(cut, values, areas, centers),
                 }
@@ -422,6 +435,9 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
             f"<p>{clock}　{escape(meta['phase'])}　{len(meta['sections'])} 个截面　{escape(meta['status'])}</p>"
         )
         links = [("section-summary.csv", "截面统计"), (MANIFEST, "输入与校验清单")]
+        if meta["selection"]["profiles"]:
+            links.extend([("profile-summary.csv", "沿线统计"), ("profile-values.csv", "逐区间明细")])
+            emit("<p>沿线剖面按原生单元的实际相交长度加权。没有有效值的区间留空。</p>")
         if meta["selection"]["csv"]:
             links.append(("section-values.csv", "逐多边形数据"))
         emit("<p>" + "　".join(f'<a href="{p}">{v}</a>' for p, v in links) + "</p>")
@@ -477,7 +493,9 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
                 emit(
                     f'<figure><figcaption>{title}　{links}</figcaption><a href="{p}"><img src="{p}" alt="{title}" loading="lazy"></a></figure>'
                 )
-            emit("</div></article>")
+            emit("</div>")
+            profiles.html(emit, entry["profiles"], meta["selection"]["figure_export"])
+            emit("</article>")
         emit("</main></html>\n")
 
 
@@ -551,7 +569,12 @@ def run(args):
         "integrity": "pinned" if args.slice_sha256 else "self_consistency",
         "sections": [
             {k: r[k] for k in ("axis", "position_m", "unique_cells", "warnings")}
-            | {"images": len(r["images"]), "summary": [v for v in r["summary"] if v["scope"] == "combined"]}
+            | {
+                "images": len(r["images"])
+                + sum("file" in metric for profile in r["profiles"] for metric in profile["summary"]),
+                "profiles": r["profiles"],
+                "summary": [v for v in r["summary"] if v["scope"] == "combined"],
+            }
             for r in meta["sections"]
         ],
         **({"passed": meta["status"] != "review_required"} if args.strict else {}),

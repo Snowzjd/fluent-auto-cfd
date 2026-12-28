@@ -366,7 +366,7 @@ def _rank_planes(arrays, reader, active, candidates):
     return [(ix, points) for _, ix, points in sorted(ranks, key=lambda r: -r[0])]
 
 
-def sections(arrays, reader, active, *, axis, fractions, positions):
+def sections(arrays, reader, active, *, axis, fractions, positions, profile_axes=()):
     if reader.dim == 2:
         if axis != "auto" or fractions or positions:
             raise ValueError("A two-dimensional Case uses its native plane. Omit axis and cut coordinates")
@@ -379,6 +379,9 @@ def sections(arrays, reader, active, *, axis, fractions, positions):
         normals = [middle, short, long]
     else:
         normals = ["xyz".index(axis)]
+    normals = [i for i in normals if "xyz"[i] not in profile_axes]
+    if not normals:
+        raise ValueError("Profile coordinates must lie on the selected plane, distinct from its normal")
     candidates = [(i, _positions(arrays["xyz"][:, i], positions, fractions, "xyz"[i])) for i in normals]
     candidates = _rank_planes(arrays, reader, active, candidates)
     for ix, points in candidates:

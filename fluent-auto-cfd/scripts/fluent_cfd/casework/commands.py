@@ -219,6 +219,12 @@ def register(actions):
         action="append",
         help="absolute plane position in metres on a specified axis, repeatable",
     )
+    plane.add_argument(
+        "--profile-at",
+        action="append",
+        metavar="AXIS=METRES",
+        help="line profile on each plane at a fixed coordinate, e.g. y=0.002 or z=auto. Repeatable",
+    )
     plane.add_argument("--streamlines", action="store_true", help="render projected velocity streamlines")
     plane.add_argument(
         "--range",
