@@ -47,9 +47,16 @@ class Statistics:
     def __init__(self, axis, ticks, options):
         self.transient = axis == "time_s"
         self.axis = axis
-        self.ticks = np.asarray(ticks, dtype=np.float64 if self.transient else np.int64)
+        coordinate = axis == "coordinate"
+        self.ticks = np.asarray(ticks, dtype=np.float64 if coordinate or self.transient else np.int64)
         t = self.ticks
-        if t.ndim != 1 or not len(t) or not np.isfinite(t).all() or t[0] < 0 or not np.all(t[1:] > t[:-1]):
+        if (
+            t.ndim != 1
+            or not len(t)
+            or not np.isfinite(t).all()
+            or (not coordinate and t[0] < 0)
+            or not np.all(t[1:] > t[:-1])
+        ):
             raise ValueError("Statistics need a strictly increasing observation axis")
         start, end = t[0].item(), t[-1].item()
         window = options["window_s"]

@@ -182,6 +182,52 @@ def register(actions):
         "--plots", action="store_true", help="include residual plots for the latest continuous window"
     )
     _figure_args(log)
+    chart = subs.add_parser(
+        "plot", help="plot selected columns from a named CSV, TSV or a whitespace Fluent monitor table"
+    )
+    chart.add_argument("table", type=Path)
+    target = chart.add_mutually_exclusive_group(required=True)
+    target.add_argument("--list-columns", action="store_true", help="read the table header only")
+    target.add_argument("--output", type=Path, help="new local gallery and measurements")
+    target.add_argument("--verify", type=Path, help="recreate with the same source and options")
+    chart.add_argument("--sha256", help="expected table file SHA-256")
+    chart.add_argument("--plot-sha256", help="expected plot.json SHA-256 for --verify")
+    chart.add_argument(
+        "--encoding", choices=("auto", "utf-8", "utf-16", "gb18030", "cp1252"), default="auto"
+    )
+    chart.add_argument(
+        "--delimiter", choices=("auto", "comma", "semicolon", "tab", "space"), default="auto"
+    )
+    chart.add_argument("--title", help="plain-text figure title, up to 40 display columns")
+    chart.add_argument("--x-label", help="horizontal axis label including units. No rescaling")
+    chart.add_argument("--y-label", help="vertical axis label including units. No rescaling")
+    chart.add_argument("--x", help="strictly increasing numeric column name")
+    chart.add_argument("--y", action="append", default=[], help="numeric series column, repeatable")
+    chart.add_argument(
+        "--where",
+        action="append",
+        nargs=2,
+        default=[],
+        metavar=("COLUMN", "VALUE"),
+        help="exact row filter, repeat on distinct columns",
+    )
+    chart.add_argument(
+        "--combine",
+        action="store_true",
+        help="share a scale only for comparable quantities in the same unit",
+    )
+    chart.add_argument("--time-s", action="store_true", help="treat X as a physical clock in seconds")
+    chart.add_argument(
+        "--stats-window-s",
+        type=float,
+        nargs=2,
+        metavar=("FROM", "TO"),
+        help="restrict --time-s statistics only, preserving the full chart and CSV",
+    )
+    chart.add_argument("--log-y", action="store_true", help="logarithmic value axis, mark zeros separately")
+    chart.add_argument("--strict", action="store_true", help="exit 1 if selected values are missing")
+    _figure_args(chart)
+    chart.set_defaults(plots=True)
     catalog = subs.add_parser("catalog", help="index local CFF saves by Data references and solver clocks")
     catalog.add_argument("directory", type=Path)
     catalog.add_argument("--data-pattern", help="filter Data basenames, e.g. 'cold-*.dat.h5'")
@@ -580,6 +626,10 @@ def invoke(args, *, on_run=None):
             dpi=args.dpi,
             formats=args.formats,
         )
+    if action == "plot":
+        from .table_plots import run as plot_table
+
+        return plot_table(args)
     if action == "catalog":
         from .catalog import scan
 

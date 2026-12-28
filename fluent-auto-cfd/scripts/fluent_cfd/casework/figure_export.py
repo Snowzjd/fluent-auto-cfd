@@ -116,6 +116,16 @@ def _outputs(path, formats):
         raise
 
 
+@contextmanager
+def plain_text_fonts(families):
+    """Match text measurement to export and keep table content as literal labels."""
+    import matplotlib as mpl
+
+    style = {"font.family": families, "text.usetex": False, "text.parse_math": False}
+    with _RENDER_LOCK, mpl.rc_context(style):
+        yield
+
+
 def save_figure(fig: Figure, path: Path) -> str:
     """Save this owned figure once, returning the primary PNG's file name."""
     import matplotlib as mpl

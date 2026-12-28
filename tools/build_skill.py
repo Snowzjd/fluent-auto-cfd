@@ -99,6 +99,8 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/section.py",
         "scripts/fluent_cfd/casework/slices.py",
         "scripts/fluent_cfd/casework/telemetry.py",
+        "scripts/fluent_cfd/casework/table_data.py",
+        "scripts/fluent_cfd/casework/table_plots.py",
         "scripts/fluent_cfd/casework/time_stats.py",
         "scripts/fluent_cfd/casework/trends.py",
         "scripts/fluent_cfd/casework/watch.py",
