@@ -146,14 +146,28 @@ def _archive(path, expected, saved_only, checked=None):
 
 
 def _inputs(args, checked=None):
-    if bool(args.archive) == bool(args.pair):
-        raise ValueError("Supply one verified archive or repeat --pair CASE DATA for ordered snapshots")
+    folder = getattr(args, "series_dir", None)
+    pattern = getattr(args, "data_pattern", None)
+    if sum(map(bool, (args.archive, args.pair, folder))) != 1:
+        raise ValueError(
+            "Supply one verified archive, --series-dir, or repeat --pair CASE DATA for ordered snapshots"
+        )
+    if pattern is not None and not folder:
+        raise ValueError("--data-pattern requires --series-dir")
     if args.archive:
         if args.allow_renamed_pair:
             raise ValueError("Archive pair identity is bound by replay, omit --allow-renamed-pair")
         return _archive(args.archive, args.manifest_sha256, args.saved_only, checked)
     if args.manifest_sha256 or args.saved_only:
         raise ValueError("--manifest-sha256 and --saved-only are archive options")
+    if folder:
+        from .catalog import selection
+
+        if args.allow_renamed_pair:
+            raise ValueError(
+                "--series-dir requires matching Case references. Use explicit --pair for renamed inputs"
+            )
+        return selection(folder, pattern)
     if len(args.pair) < 2:
         raise ValueError("Supply at least two --pair inputs or use case probe for a single snapshot")
     frames = [(c, d, None, f"pair-{i:04d}") for i, (c, d) in enumerate(args.pair, 1)]
@@ -384,6 +398,10 @@ def _collect(args, stage, checked=None):
         raise ValueError("Input changed during sampling. Use stationary Case and Data files.")
     if args.archive:
         signature(bound(Path(args.archive).resolve(), "case-manifest.json"), source["manifest_sha256"])
+    if source["type"] == "directory":
+        from .catalog import check_selection
+
+        check_selection(args.series_dir, source)
     for info, values in zip(columns, points, strict=True):
         info.update(
             missing=sum(math.isnan(x) for x in values),
@@ -502,7 +520,11 @@ def _html(path, meta, points):
     frames = meta["frames"]
     ticks = [f[meta["axis"]] for f in frames]
     source = meta["source"]
-    kind = "受管归档已重放" if source["type"] == "archive" else "按给定顺序核对独立文件对"
+    kind = {
+        "archive": "受管归档已重放",
+        "ordered_pairs": "按给定顺序核对独立文件对",
+        "directory": "按原生保存时钟排列目录中的文件对",
+    }[source["type"]]
     mode = "瞬态" if transient else "稳态"
     with path.open("x", encoding="utf8", newline="\n") as out:
         out.write("""<!doctype html><html lang="zh-CN"><meta charset="utf-8">

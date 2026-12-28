@@ -113,6 +113,10 @@ def _figure_args(cmd):
 def _sequence_inputs(cmd):
     cmd.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
     cmd.add_argument(
+        "--series-dir", type=Path, help="folder of paired CFF files. Sort by saved time or iteration"
+    )
+    cmd.add_argument("--data-pattern", help="local filename glob for --series-dir, default *.dat.h5")
+    cmd.add_argument(
         "--pair",
         type=Path,
         nargs=2,
@@ -161,6 +165,12 @@ def register(actions):
         "--plots", action="store_true", help="include residual plots for the latest continuous window"
     )
     _figure_args(log)
+    catalog = subs.add_parser("catalog", help="index local CFF saves by Data references and solver clocks")
+    catalog.add_argument("directory", type=Path)
+    catalog.add_argument("--data-pattern", help="filter Data basenames, e.g. 'cold-*.dat.h5'")
+    catalog.add_argument(
+        "--strict", action="store_true", help="exit 1 on unpaired files or incompatible clocks"
+    )
     probe = subs.add_parser(
         "probe", help="look up metadata, named faces or selected surface statistics without starting Fluent"
     )
@@ -518,6 +528,10 @@ def invoke(args, *, on_run=None):
             dpi=args.dpi,
             formats=args.formats,
         )
+    if action == "catalog":
+        from .catalog import scan
+
+        return scan(args.directory, args.data_pattern, strict=args.strict)
     if action == "probe":
         from .probe import query
 

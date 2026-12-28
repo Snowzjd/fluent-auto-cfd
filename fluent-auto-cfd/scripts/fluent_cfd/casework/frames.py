@@ -323,6 +323,10 @@ def _build(stage, args, opts):
         raise ValueError("Input changed while sampling the field series")
     if args.archive:
         signature(bound(args.archive.resolve(), "case-manifest.json"), source["manifest_sha256"])
+    if source["type"] == "directory":
+        from .catalog import check_selection
+
+        check_selection(args.series_dir, source)
     if source["status"] == "review_required" or any(e["warnings"] for e in entries):
         meta["status"] = "review_required"
     else:
@@ -491,6 +495,8 @@ def _html(path, meta):
         if meta["source"]["status"] in ("review_required", "paused"):
             flag = "需要复核" if meta["source"]["status"] == "review_required" else "已暂停"
             emit(f'<p class="warn">原始归档{flag}。此页只包括已保存的记录。</p>')
+        elif meta["source"]["type"] == "directory":
+            emit("<p>目录中的独立文件按保存时钟排列。已核对模型、网格与边界，续算关系需另核实。</p>")
         elif meta["source"]["type"] == "ordered_pairs":
             emit("<p>按所给文件顺序核对。相同的模型、网格与边界无法单独证明续算关系。</p>")
         emit("<p>只显示保存点，不补算中间时刻。浏览间隔与物理时间无关。面积加权使用实际截面面积。</p>")
