@@ -162,6 +162,16 @@ def _sequence_inputs(cmd):
 
 def _history_selectors(cmd, *, required):
     cmd.add_argument(
+        "--directions",
+        action="store_true",
+        help="split native positive and negative mass rates, geometric shares and signed net over saved frames",
+    )
+    cmd.add_argument(
+        "--track-faces",
+        action="store_true",
+        help="also track direction frequency and sign changes per native face ID (implies --directions)",
+    )
+    cmd.add_argument(
         "--saved-only", action="store_true", help="omit initial field from a verified face history"
     )
     cmd.add_argument(

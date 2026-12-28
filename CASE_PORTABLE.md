@@ -69,6 +69,14 @@ $run = 'D:\CFD\run01'
 
 打开 `review01\index.html`。报告位于 `report`，工作簿为 `workbook\monitors.xlsx`，按每 5 个实际物理步或稳态迭代抽取并保留末点，统计取抽样前的记录。瞬态可改为 `--every-seconds` 按秒抽取。追加 `--zone $zone --field $field` 同时得到保存点面区历史。检查实际终点和各项物理判据。`review_required` 仍需复核。
 
+## 分向流量与回流位置
+
+```powershell
+& $cli case history .\run01 --zone outlet --field mass_flow --track-faces --plots --output .\flow01
+```
+
+用实际归档路径、面区名和相域。若只需要流入量、流出量和面积占比，请将 `--track-faces` 改为 `--directions`。出口净流出时仍可能局部流入。逐面频率图统计各个原始面号在全部保存点出现正向或负向流量的比例。两次保存之间是否反向仍需更密的观测。
+
 ## 复核 VOF 回流和 Lee 传质
 
 在已有三维瞬态 VOF/Lee 的 CFF Case 和 Data 上运行。此路径按原相域和字段读取 V221 Build 10213 的数据，不执行 UDF 或启动 Fluent。先将目录替换成自己的路径。

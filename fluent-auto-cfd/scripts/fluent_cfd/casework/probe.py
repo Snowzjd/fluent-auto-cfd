@@ -119,6 +119,7 @@ def query(
     output=None,
     face_csv=False,
     face_wide=False,
+    on_flow=None,
 ):
     """Cheap metadata by default. Saving evidence or requesting hashes selects full validation."""
     if fields and not zones:
@@ -224,6 +225,7 @@ def query(
                     source=source or "native",
                     on_rows=write_part if face_csv else None,
                     on_table=write_table if face_wide else None,
+                    **({"on_flow": on_flow} if on_flow is not None else {}),
                 )
                 samples.extend(
                     {"sample": number, **groups[zone][key]} for (zone, key), number in indexes.items()

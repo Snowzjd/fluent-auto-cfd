@@ -725,7 +725,9 @@ def _face_rows(ids, c0, c1, centers, measure, measure_key, values, *, keys=None)
         yield row
 
 
-def _reduce(reader, zone, phase, source, keys, include_values, on_rows, on_table, *, on_block=None):
+def _reduce(
+    reader, zone, phase, source, keys, include_values, on_rows, on_table, *, on_block=None, on_flow=None
+):
     measure_key = "area_m2" if reader.dim == 3 else "length_m"
     available = reader.status(zone, phase, "native", "mass_flow") == "complete"
     common = _Sums()
@@ -733,9 +735,11 @@ def _reduce(reader, zone, phase, source, keys, include_values, on_rows, on_table
     limits = {k: [math.inf, -math.inf] for k in keys}
     rows = {k: [] for k in keys}
     for ids, c0, c1, centers, measure, *geometry in _geometry(
-        reader, zone, with_vertices=on_block is not None
+        reader, zone, with_vertices=on_block is not None or on_flow is not None
     ):
         flux, values = _values(reader, zone, phase, source, keys, (ids, c0, c1), measure, available)
+        if on_flow is not None and flux is not None:
+            on_flow(zone, ids, centers, measure, flux, *geometry)
         if on_block is not None:
             on_block(ids, c0, c1, centers, measure, *geometry, values)
         common.add("measure", measure.sum())
@@ -872,6 +876,7 @@ def sample_zones(
     include_values=False,
     on_rows=None,
     on_table=None,
+    on_flow=None,
 ):
     """Read several zones from one immutable pair, without caching full arrays.
 
@@ -909,6 +914,7 @@ def sample_zones(
                 include_values,
                 emit if on_rows is not None else None,
                 on_table,
+                on_flow=on_flow,
             )
         return result
 

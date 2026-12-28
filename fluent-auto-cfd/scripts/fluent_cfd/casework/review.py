@@ -44,13 +44,20 @@ class Selection(Strict):
         "auto"
     )
     saved_only: bool = False
+    directions: bool = False
+    track_faces: bool = False
 
     @model_validator(mode="after")
     def validate_request(self):
         if bool(self.zone) != bool(self.field):
             raise ValueError("Face history needs both --zone and --field")
         if not self.zone and (
-            self.source != "native" or self.phase != "phase-1" or self.metric != "auto" or self.saved_only
+            self.source != "native"
+            or self.phase != "phase-1"
+            or self.metric != "auto"
+            or self.saved_only
+            or self.directions
+            or self.track_faces
         ):
             raise ValueError("History selectors require --zone and --field")
         if self.every_seconds is not None and self.every != 1:
@@ -69,11 +76,19 @@ class Selection(Strict):
             update={
                 "dpi": pub["dpi"] if pub else None,
                 "statistics": self.statistics or self.stats_window_s is not None,
+                "directions": self.directions or self.track_faces,
                 "formats": pub["formats"] if pub else [],
                 "field": list(dict.fromkeys(self.field)),
                 "zone": list(dict.fromkeys(self.zone)),
             }
         )
+
+    def recorded(self):
+        # Keep earlier receipts reproducible when optional tracking was not requested.
+        record = self.model_dump()
+        if not self.directions:
+            del record["directions"], record["track_faces"]
+        return record
 
 
 def _input_stamps(checked):
@@ -203,6 +218,8 @@ def _html(meta):
         downloads.append(("report/cells.csv", "末次单元场值"))
     if opts["zone"]:
         downloads.append(("history/history.csv", "选定面区保存点"))
+        if opts.get("directions"):
+            downloads.append(("history/flow-directions.csv", "分向流量与面积占比"))
         if opts["statistics"]:
             downloads.append(("history/statistics.csv", "面区保存点统计"))
     if meta["phase_audit"]:
@@ -283,6 +300,8 @@ def _products(checked, root, opts, verifying, replot):
             field=opts.field,
             phase=opts.phase,
             metric=opts.metric,
+            directions=opts.directions,
+            track_faces=opts.track_faces,
             source=opts.source,
             saved_only=opts.saved_only,
             allow_renamed_pair=False,
@@ -319,7 +338,7 @@ def _products(checked, root, opts, verifying, replot):
         "summary": summary,
         "solver_started": False,
         "engineering_acceptance": None,
-        "selection": opts.model_dump(),
+        "selection": opts.recorded(),
         "phase_audit": "phase_audit" in a,
         "files": {key: signature(bound(root, key)) for key in sorted(_inventory(opts))},
     }
@@ -329,7 +348,7 @@ def _validate(original, selection, source):
     if original.get("schema") != _SCHEMA or original.get("manifest_sha256") != source:
         raise ValueError("Review refers to another archive or schema")
     opts = Selection.model_validate(original.get("selection")).normalized()
-    if canonical(opts.model_dump()) != canonical(original["selection"]):
+    if canonical(opts.recorded()) != canonical(original["selection"]):
         raise ValueError("Noncanonical review settings")
     if selection != Selection().normalized() and opts != selection:
         raise ValueError("Review selection differs. Omit export options to replay the recorded settings")
@@ -341,7 +360,9 @@ def run(checked, args):
     if (args.review_sha256 or args.regenerate_plots) and not verifying:
         raise ValueError("--review-sha256 and --regenerate-plots require --verify")
     source = checked["receipt"]["manifest_sha256"]
-    opts = Selection.model_validate({k: getattr(args, k) for k in Selection.model_fields}).normalized()
+    opts = Selection.model_validate(
+        {k: getattr(args, k) for k in Selection.model_fields if hasattr(args, k)}
+    ).normalized()
     before = _input_stamps(checked)
 
     def confirm():

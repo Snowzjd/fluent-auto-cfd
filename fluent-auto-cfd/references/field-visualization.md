@@ -115,6 +115,25 @@ $series = @('--series-dir', "$r\saves", '--data-pattern', 'run*.dat.h5')
 - `frames` 固定一个场和截面，多帧共用几何和色标。`--every N` 指保存帧间隔，保留首尾。可用 `--streamlines` 叠加流线，`--range LOW HIGH` 固定上下限或 `--data-range` 用实测范围。打开 `index.html` 逐帧滑动或播放，读实际时间戳，播放速度不代表物理时间。未保存时刻不补帧。
 - `--statistics` 统计所有参与的观测。瞬态可改用 `--stats-window-s 起点 终点`，仅统计闭区间内的实测点，保留完整图表。面区曲线用全部保存点，帧图用选中的帧，工作簿用抽样前的监测记录。时间平均为相邻有效点梯形积分除以有效时长。脉动均方根按区间内线性变化积分。缺测断开，窗口端点不外推。结合最长区间、覆盖率、有效点数判断分辨率。稳态只报样本统计。
 
+### 局部流向随保存点的变化
+
+```powershell
+& $py -B $cli case history @series --zone outlet --field mass_flow --track-faces --plots --statistics --output "$r\direction01"
+```
+
+按实际面名和相域替换。`--directions` 利用同次读取的原生面质量流量，单独输出 `flow-directions.csv`。多个字段不会重复计算同一面区的方向。即使所选标量来自 C0 或 C1 邻元，分向流量也只来自同相保存的 `SV_FLUX`。若初场没有保存流量，受管归档可用 `--saved-only` 仅查保存点。缺少所选相的原始面流量时不能用速度或其他相代替。
+
+| 表中字段 | 含义 |
+|---|---|
+| `positive_rate`、`negative_rate_abs` | 两个方向的流量**大小**。外边界分别为流入与流出，内部面沿文件方向。三维用 kg/s，二维用每单位深度 kg/(m s) |
+| `net_signed_rate`、`gross_rate` | 有符号净流量与两向绝对值之和。`net_near_zero` 仅用于区分数值平衡，容差见 `mass_tolerance` |
+| `positive_measure_fraction` 等 | 正、负及零流量面的面积比例，二维按边长。按实际符号计数，极小数值也参与 |
+| `positive_gross_fraction` 等 | 各向流量大小占双向总量的比例。无流动时留空 |
+
+`--track-faces` 包含上述汇总，再对同一原始面号统计全部保存点的正负次数、零值、相邻异号次数与最小最大流量，输出 `flow-001-faces.csv` 等。加 `--plots` 可画分向曲线和逐面频率图。曲面投影可能重叠，以表内面号为准。跟踪只保留每个面的累计量和初始几何，超过 192 MiB 的跟踪数组预算时减少所选面区、关闭绘图或改用 `--directions`。
+
+统计窗口控制分向汇总，不截断图或逐面跟踪。瞬态相邻观测的梯形积分只估计观测跨度内的输运量，须同时报告保存点间隔。不把出现次数换算成回流持续时间。零值中断相邻异号计数。请按面区功能判断方向，只有预期流出的外边界才将局部流入解释为回流。
+
 ## 归档、格式与核验
 
 ```powershell
@@ -122,7 +141,7 @@ $series = @('--series-dir', "$r\saves", '--data-pattern', 'run*.dat.h5')
 & $py -B $cli case review $run --verify "$r\review01" --regenerate-plots
 ```
 
-`review` 只重放一次。首页链接 `report/index.html`、`workbook/monitors.xlsx`。追加 `--zone` 和 `--field` 可同时生成保存点历史。用 `--every-seconds` 代替 `--every` 可按实际流动时间抽取监测表。更多见[离线查询与排错](observations.md)。
+`review` 只重放一次。首页链接 `report/index.html`、`workbook/monitors.xlsx`。追加 `--zone` 和 `--field` 可同时生成保存点历史，支持 `--directions` 和 `--track-faces`。用 `--every-seconds` 代替 `--every` 可按实际流动时间抽取监测表。更多见[离线查询与排错](observations.md)。
 
 默认 PNG 160 dpi，按需加 `--dpi 300 --format svg --format pdf`。`history`、`report`、`log` 加 `--plots` 才输出独立图片。分辨率范围 96 至 600，过大画布应降低 DPI。大网格矢量文件中密集填色层可栅格化，保留矢量标注。先以默认设置核对范围、相域和单位，再导出高精度版本。
 

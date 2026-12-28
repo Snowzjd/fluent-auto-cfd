@@ -171,7 +171,10 @@ $result.index</pre>
 <pre>&amp; $cli case review $run --verify "$root\review01" --review-sha256 $result.review_sha256 --manifest-sha256 $result.manifest_sha256</pre>
 <p>保留首次可信导出的两个摘要。相同绘图环境可追加 <code>--regenerate-plots</code> 对照图片。没有可信摘要时只能核验自洽性。<code>--strict</code> 遇到暂停、需复核或缺测时返回非零。</p></details>
 <details><summary>回流与传质场怎么复核</summary>
-<p>用流入量、流出量及对应面积评估回流。出口净流出仍可能伴随局部流入。对支持的三维 V221 VOF/Lee 已存 CFF 文件对，可把 <code>$files</code> 指向同一时刻的目标文件，再运行下行。</p>
+<p>出口净流出仍可能伴随局部流入。若有多次保存的结果，先按真实面区名跟踪同相质量流量。可在上面的 <code>case review</code> 导出命令中加 <code>--zone outlet --field mass_flow --track-faces</code>，也可单独运行下行。</p>
+<pre>&amp; $cli case history $run --zone outlet --field mass_flow --track-faces --plots --output "$root\directions01"</pre>
+<p>打开 <code>index.html</code>，对照分向流量曲线、面积占比和逐面频率图。<code>flow-directions.csv</code> 每个面区每帧一行。外边界正向为流入，负向为流出。只有在预期流出的端口，流入才表示回流。逐面占比按保存点个数计算，无法确定未保存时段的流向。大网格只查汇总时，改用 <code>--directions</code>。</p>
+<p>对支持的三维 V221 VOF/Lee 已存 CFF 文件对，可把 <code>$files</code> 指向同一时刻的目标文件，再运行下行。</p>
 <pre>&amp; $cli case phase-audit @files --output "$root\phase01"</pre>
 <p>查看 <code>port-directions.csv</code>、<code>lee-sources.csv</code> 与 <code>lee-exceptions.csv</code>。保留原始传质场与公式重构的差异。Eulerian 壁面沸腾请查报告里的分相与壁面热量。两者的判据不能互换。</p></details>
 </section>
@@ -222,6 +225,7 @@ $result.index</pre>
 <label data-on="plot">纵轴比例<select id="yscale"><option value="linear">线性</option><option value="log">对数（须非负）</option></select></label>
 <label data-on="face">面区名<input id="faceZone" value="outlet" spellcheck="false"></label>
 <label data-on="face">数值来源<select id="source"><option value="native">面原值</option><option value="c0">C0 邻接单元</option><option value="c1">C1 邻接单元</option></select></label>
+<label data-on="history">流向复核<select id="directions"><option value="none">只取所选字段</option><option value="rates">分向流量与面积占比</option><option value="faces">同时按面号跟踪方向并出图</option></select></label>
 <label data-on="history">加权或统计方式<select id="metric"><option value="auto">自动（积分量求和）</option><option value="surface">面积或长度加权</option><option value="mass">质量流量绝对值加权</option><option value="positive-mass">正向质量流量加权</option><option value="negative-mass">负向质量流量加权</option><option value="min">最小值</option><option value="max">最大值</option></select></label>
 <label data-on="cell">单元区名（可留空）<input id="cellZone" placeholder="按单元区列表填写" spellcheck="false"></label>
 <label data-on="field">物理量字段<input id="quantity" value="temperature" spellcheck="false"></label>
@@ -328,7 +332,7 @@ const help={
   catalog:"按文件内时钟核对配对与顺序。请把同一算例连续保存的文件放在一个目录中。",
   columns:"先确认精确列名。若同一时刻有多行，可按面区或工况分组。",
   faces:"使用面区字段清单中的名称。C0、C1 是邻接单元值，原生面值需在保存文件中存在。",
-  history:"请按面区清单选择。保存点必须来自同一连续计算，面区与物理模型保持一致。",
+  history:"请按面区清单选择。保存点应来自同一连续计算。流向复核需要保存了该相的面质量流量，用 mass_flow 字段和面原值可查看分向流量。",
   slice:"二维使用自动模式。三维可指定法向与位置，剖线的固定轴须在截面内。流线需要对应的速度分量。",
   cells:"按各单元区统计。三维按体积，二维按平面面积。沿轴统计按形心落入的区间分组，区间筛查仅限单一变量。",
   frames:"同一模型至少两个保存点。各帧共用色标，保留首尾。播放进度按保存点切换。",
@@ -408,7 +412,11 @@ function recipe(){
     }
     if(selected.has("face")) args.push("--zone",arg("faceZone"),"--source",val("source"));
     if(is("faces")) args.push("--viewer","--distribution","--csv");
-    if(is("history")) args.push("--metric",val("metric"),"--plots","--statistics");
+    if(is("history")){
+      args.push("--metric",val("metric"),"--plots","--statistics");
+      if(val("directions")==="rates")args.push("--directions");
+      if(val("directions")==="faces")args.push("--track-faces");
+    }
     if(is("review")) args.push("--every",positive("bookStep"),"--statistics");
     if(selected.has("field")) args.push("--field",arg("quantity"),"--phase",arg("phase"));
     if(selected.has("reference"))args.push("--reference",arg("refCase"),arg("refData"));

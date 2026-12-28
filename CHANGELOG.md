@@ -4,6 +4,7 @@
 - Compare two saved fields by native cell ID after checking geometry, boundary, physics and phase identities. Preserve both inputs and their signed differences.
 - Inspect section polygons in a local interactive page. Pick a cell, compare saved values on shared color scales and zoom at true aspect ratio. Inspect plot extrema and row numbers in the original data table. Check all viewer templates in the release kit.
 - Plot long monitor tables by zone or operating point. Keep independent sampling times, gaps, per-group statistics and original row numbers.
+- Separate directional mass rates and area fractions at each saved field. Track sign changes by native face ID and map sample frequencies without assuming continuous backflow.
 - Extend the Chinese command builder with whole-zone statistics, paired-field changes, custom color limits and detailed export controls.
 
 # Fluent Auto CFD v0.5.0

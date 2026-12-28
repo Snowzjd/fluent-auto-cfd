@@ -85,6 +85,8 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
                 "time_stats",
                 "face_plots",
                 "face_maps",
+                "face_directions",
+                "flow_history",
                 "table_plots",
                 "table_data",
             ):

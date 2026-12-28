@@ -16,6 +16,8 @@ from .distributions import distribution as distribution
 from .figure_export import save_figure
 
 _MORE = {
+    "positive_frequency": ("正向保存点占比", "Positive flow sample fraction", "viridis"),
+    "negative_frequency": ("负向保存点占比", "Negative flow sample fraction", "viridis"),
     "mass_flow": ("单面质量流量", "Mass flow per face", "coolwarm"),
     "mass_flux": ("质量通量", "Mass flux", "coolwarm"),
     "heat_flow": ("单面热流量", "Heat flow per face", "coolwarm"),

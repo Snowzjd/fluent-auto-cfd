@@ -255,10 +255,14 @@ def _snapshot(frame, lock, allow_renamed, cases, reused, read):
         raise ValueError(f"{label}: {exc}") from exc
 
 
-def _read(frame, selection, lock, allow_renamed, cases, reused):
+def _read(frame, selection, lock, allow_renamed, cases, reused, on_flow=None):
     def reader(case, data, **opts):
         return probe.query(
-            case, data, **opts, **{k: selection[k] for k in ("zones", "fields", "phase", "source")}
+            case,
+            data,
+            **opts,
+            **{k: selection[k] for k in ("zones", "fields", "phase", "source")},
+            **({"on_flow": on_flow} if on_flow is not None else {}),
         )
 
     return _snapshot(frame, lock, allow_renamed, cases, reused, reader)
@@ -358,6 +362,13 @@ def _collect(args, stage, checked=None):
         "source": args.source,
         "metric": args.metric,
     }
+    directional = None
+    track = getattr(args, "track_faces", False)
+    if getattr(args, "directions", False) or track:
+        from .flow_history import Directions
+
+        selection.update(directions=True, track_faces=track)
+        directional = Directions(track, args.plots)
     frames, source, lock = _inputs(args, checked)
     before = {p: probe._stamp(p) for c, d, _, _ in frames for p in (c, d)}
     cases, reused = {}, set()
@@ -370,7 +381,15 @@ def _collect(args, stage, checked=None):
         writer = csv.writer(f)
         writer.writerow(_COLUMNS)
         for index, frame in enumerate(frames):
-            result, meta, stamp = _read(frame, selection, lock, args.allow_renamed_pair, cases, reused)
+            result, meta, stamp = _read(
+                frame,
+                selection,
+                lock,
+                args.allow_renamed_pair,
+                cases,
+                reused,
+                **({"on_flow": directional.sink} if track else {}),
+            )
             blocked.update(result["case"].get("blocked", ()))
             if baseline is None:
                 baseline = meta
@@ -382,6 +401,8 @@ def _collect(args, stage, checked=None):
             observed.append({**stamp, **clock})
             if len(result["samples"]) != len(zones) * len(fields):
                 raise ValueError("Incomplete observation grid")
+            if directional:
+                directional.observe(result["samples"])
             for pos, s in enumerate(result["samples"]):
                 metric, value = _select(s, args.metric)
                 info = _series(s, metric)
@@ -448,6 +469,10 @@ def _collect(args, stage, checked=None):
         meta["figure_export"] = publication
         with export_options(**publication):
             meta["images"] = _figures(stage, meta, points)
+            if directional:
+                meta["directions"] = directional.export(stage, meta, opts)
+    elif directional:
+        meta["directions"] = directional.export(stage, meta, opts)
     _html(stage / "index.html", meta, points)
     meta["files"] = {p.name: signature(p) for p in sorted(stage.iterdir())}
     document(stage / "history.json", meta)
@@ -578,6 +603,10 @@ td,th{padding:5px;white-space:nowrap;border-bottom:1px solid #dde8ec}th{backgrou
         out.write(
             "边界质量流量正向为流入，负向为流出。内部面与热流沿用文件方向。质量加权使用同相流量。</p></header><section>"
         )
+        if "directions" in meta:
+            from . import flow_history
+
+            flow_history.html(out.write, meta)
         if "images" in meta:
             out.write('<article style="grid-column:1/-1"><h2>同一物理量的面区对比</h2>')
             for name in meta["images"]:
@@ -655,7 +684,12 @@ def run(args, *, checked=None):
         "missing_values": meta["missing_values"],
         **({"statistics": meta["statistics"]} if "statistics" in meta else {}),
         "history_sha256": digest,
-        **({"images": meta["images"]} if "images" in meta else {}),
+        **({"directions": meta["directions"]} if "directions" in meta else {}),
+        **(
+            {"images": [*meta["images"], *meta.get("directions", {}).get("images", [])]}
+            if "images" in meta
+            else {}
+        ),
         "output": str(root),
         "verified": checking,
         "integrity": "pinned" if args.history_sha256 else "self_consistency",

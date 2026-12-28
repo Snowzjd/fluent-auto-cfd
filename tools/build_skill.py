@@ -116,6 +116,8 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/watch.py",
         "scripts/fluent_cfd/casework/probe.py",
         "scripts/fluent_cfd/casework/history.py",
+        "scripts/fluent_cfd/casework/flow_history.py",
+        "scripts/fluent_cfd/casework/face_directions.py",
         "scripts/fluent_cfd/casework/workbook.py",
         "scripts/fluent_cfd/casework/logscan.py",
         "scripts/fluent_cfd/casework/surfaces.py",
