@@ -127,6 +127,10 @@ def build(out: Path):
         str(out / "dist"),
         "--hidden-import",
         "matplotlib.backends.backend_agg",
+        "--hidden-import",
+        "matplotlib.backends.backend_svg",
+        "--hidden-import",
+        "matplotlib.backends.backend_pdf",
     ]
     for mod in (
         "PySide6",
