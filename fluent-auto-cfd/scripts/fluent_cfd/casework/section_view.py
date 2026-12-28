@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import numpy as np
 
-from . import cloud, section
-from .face_view import _encode
+from . import cloud, section, viewer_payload
+from .viewer_payload import encode as _encode
 
 _MAX_BYTES = 128 * 1024**2
 
@@ -106,9 +103,4 @@ def write(path, cut, zones, areas, centers, details, options, domain, clock, ref
         "fields": entries,
         "palettes": _palettes(entries),
     }
-    encoded = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
-    encoded = encoded.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    template = Path(__file__).with_name("section_view.html").read_text("utf8")
-    if template.count("%%SECTION%%") != 1:
-        raise ValueError("Incomplete offline section viewer template")
-    path.write_text(template.replace("%%SECTION%%", encoded), encoding="utf8", newline="\n")
+    viewer_payload.write(path, "section_view.html", "%%SECTION%%", data)

@@ -28,7 +28,7 @@ $run = "$r\run01"
 $table = "$r\monitors.csv"
 & $py -B $cli case plot $table --list-columns
 $pick = @('--x','time_s','--time-s','--y','net_mass_kg_s','--title','净质量流率','--y-label','质量流率 [kg/s]')
-& $py -B $cli case plot $table @pick --format svg --output "$r\chart01"
+& $py -B $cli case plot $table @pick --viewer --format svg --output "$r\chart01"
 ```
 
 支持 UTF-8、带 BOM 的 UTF-16，或指定 `--encoding gb18030`、`cp1252`。CSV、TSV、分号表、空白分列及带 `("Time Step" "monitor" "flow-time")` 一类列名的单表报表均按表头读取。可指定 `--delimiter comma|tab|semicolon|space`。每行一条记录，点号小数。忽略空行与行首 `#` 注释。列名须唯一。无列名、多个数据块、二进制或只有坐标点的 XY 文件需先整理。
@@ -37,6 +37,8 @@ $pick = @('--x','time_s','--time-s','--y','net_mass_kg_s','--title','净质量�
 - 每组各用自己的横坐标和采样间隔。比较末值时核对对应时刻。未指定统计窗口时，各组按自身的起止点计算覆盖率。指定 `--stats-window-s` 后统一窗口，部分组无点会提示复核，不会填补。
 - 每个 `--y` 默认独立成图。同单位可加 `--combine` 共用纵轴。`--log-y` 适用于非负量，零值与正数分开标记。空值、NaN 等保留断点。`--strict` 遇缺测返回非零。`--title`、`--x-label`、`--y-label` 仅改标注，单位沿用输入。系统需具备对应字体，过长或缺字体的列名可在 HTML 中按序号查全名。
 - `--time-s` 表明 X 是物理秒数。默认按数值坐标计算样本统计。`observations.csv` 保留所选数据与原表行号。导出复算通过仅代表能从同一张表再现。
+
+交互曲线用 `--viewer`。打开 `index.html` 里的链接，拖选横轴区间放大，单击锁定位置。点击区间最小或最大值可跳到相应观测点。不同组显示各自最近的横坐标、数值与原始行号。极值按所选区间内的完整样本计算，缩放不会改写导出的统计表。可切换到指定统计窗口，或双击恢复全段。交互页含所选原始数据，按工程资料保管。页面数值数组超过 96 MiB 时，先筛选记录、减少变量或去掉 `--viewer`。
 
 ## 面区图和局部回流
 

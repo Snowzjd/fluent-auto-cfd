@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>交互曲线 · Fluent Auto CFD</title>
+<style>
+:root{color-scheme:light;--ink:#112942;--muted:#536b7d;--teal:#006d6b;--line:#dbe5e9}
+*{box-sizing:border-box}body{background:#edf3f5;color:var(--ink);margin:0;font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1490px,95%);margin:auto}main{padding:15px 0 35px}header{background:#112d47;color:white;border-bottom:3px solid #2bcabb}
+header>div,.row,nav{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center}header>div{padding:14px 0}
+header b{color:#78e3d7;font-size:11px;letter-spacing:.11em}header small{color:#c3dbe6;flex:1;text-align:right;min-width:min(270px,85%)}
+h1,h2,p{overflow-wrap:anywhere;margin:0}h1{font-size:20px}h2{font-size:16px;max-width:100%}small,.muted,label{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+button,select,input{background:white;color:var(--ink);border:1px solid #b3c6d1;border-radius:6px;font:14px system-ui,"Microsoft YaHei",sans-serif;min-height:33px;padding:5px 10px;max-width:100%;min-width:0}
+label{display:flex;gap:7px;align-items:center;max-width:100%}label span{white-space:nowrap}button,select{cursor:pointer}select{max-width:min(45vw,380px)}
+button:hover,select:hover{border-color:var(--teal);background:#dcf3f1}button:disabled{opacity:.5;cursor:default}
+#apply{background:var(--teal);color:white}#apply:hover{background:#095655}:focus-visible{outline:3px solid #dc9229;outline-offset:2px}
+input[type=number]{width:130px}input[type=checkbox]{accent-color:var(--teal);min-height:unset;margin:0;width:16px;height:16px}
+nav{gap:9px 15px;margin-bottom:12px}.push{margin-left:auto}article{border-radius:11px;background:white;border:1px solid var(--line);overflow:hidden;box-shadow:0 3px 10px #12354d08}
+.pad{padding:12px 18px}#traces{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:10px 18px;border-top:1px solid var(--line);background:#f8fbfc}
+#traces label{color:var(--ink);cursor:pointer;white-space:normal}#traces span{white-space:normal;min-width:0}
+#frame{position:relative;height:clamp(315px,45vh,680px);margin:0 9px}canvas{position:absolute;width:100%;height:100%;inset:0;touch-action:none}
+#cross{cursor:crosshair}#scope{overflow-wrap:anywhere}#alert{color:#9f3c17}#reading{font-weight:600;color:#046361}
+.foot{background:#f7fafb;border-top:1px solid var(--line);padding:10px 17px;color:var(--muted);font-size:13px}
+.table{overflow:auto;padding:0 16px 9px}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:right;padding:9px 6px;border-top:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:120px;overflow-wrap:anywhere;max-width:300px}td{font-family:ui-monospace,Consolas,monospace}
+td:first-child{font-family:inherit}td button{font:inherit;border:0;border-bottom:1px dotted #438384;border-radius:0;padding:1px 2px;color:#066461;min-height:24px}
+tr[data-off]{opacity:.45}td.near{font-weight:650;background:#eef8f6;color:#075e59}td.dim{color:var(--muted)}.stripe{display:inline-block;width:18px;vertical-align:middle;border-top:3px solid}
+article+article{margin-top:13px}#fixed{font-size:12px;color:#176b65;background:#dff4ef;border-radius:5px;padding:3px 7px}
+[hidden]{display:none!important}@media(max-width:815px){.push{margin-left:0}header small{text-align:left}main{width:96%}nav,.row{gap:8px}.pad,#traces,.foot{padding:9px 11px}.table{padding:0 10px 8px}#frame{margin:0 2px}input[type=number]{width:110px}select{max-width:70vw}}
+@media(max-width:560px){header b{width:100%}header>div{gap:5px}#frame{height:345px}input[type=number]{width:99px}button{padding:4px 8px}.table{font-size:12px}#range{align-items:flex-start}}
+@media print{nav,#range,#cross,.controls,.foot{display:none}header,body{background:white}header *,header small,header b{color:var(--ink)}#frame{height:86mm}article{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<header><div><b>FLUENT AUTO CFD</b><h1 id="title">监测表曲线</h1><small id="file"></small></div></header>
+<main>
+<nav aria-label="绘图选项">
+<label><span>纵轴</span><select id="field"></select></label>
+<label id="pageRow" hidden><span>分组</span><select id="page"></select></label>
+<label><span>刻度</span><select id="scale"><option value="linear">线性</option><option value="log">对数</option></select></label>
+<div class="push row"><button id="unzoom">扩大区间</button><button id="reset">查看全段</button></div>
+</nav>
+<article>
+<div class="row pad"><h2 id="measure"></h2><small class="push" id="scope"></small></div>
+<div id="traces"></div>
+<div id="frame"><canvas id="plot" aria-hidden="true"></canvas>
+<canvas id="cross" tabindex="0" aria-label="曲线交互区。鼠标移动查看近点，单击锁定。拖选可放大。方向键切换观测点，Escape 解锁。"></canvas></div>
+<div class="row pad" id="range">
+<label><span>起点</span><input id="lo" type="number" step="any"></label>
+<label><span>终点</span><input id="hi" type="number" step="any"></label>
+<button id="apply">查看区间</button><button id="window" hidden>统计窗口</button>
+<small class="push" id="tip">拖选放大，双击恢复全段。只显示实际样本。</small>
+</div>
+<div class="foot" id="alert" role="alert" hidden></div>
+</article>
+<article>
+<div class="row pad"><h2>原始采样点</h2><span id="fixed">跟随指针</span><span id="reading"></span>
+<div class="row controls push"><button id="previous">上一点</button><button id="next">下一点</button><button id="unlock">解锁</button></div></div>
+<div class="table"><table><thead><tr><th>曲线</th><th>最近横坐标</th><th>测量值</th><th>原表行号</th><th>区间最小</th><th>区间最大</th><th>有效 / 全部</th></tr></thead>
+<tbody id="readings"></tbody></table></div>
+<div class="foot"><p>单击锁定，点击表中极值可定位对应记录。各曲线取当前区间内最接近指针的真实横坐标。比较前请核对时刻和单位。</p>
+<p>缺测保留断点。密集曲线按像素保留首末点和极值。区间统计读取完整数据。此页调整不改变导出的统计表。</p>
+<p id="notes"></p></div>
+</article>
+<noscript>请用启用 JavaScript 的本地浏览器查看曲线，或从同目录报告查看静态图。</noscript>
+</main>
+<script type="application/json" id="payload">%%TABLE%%</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),node=$('payload'),data=JSON.parse(node.textContent);
+node.remove();
+function decode(raw,Type=Float64Array){
+  const text=atob(raw),bytes=new Uint8Array(text.length);
+  for(let i=0;i<text.length;i++)bytes[i]=text.charCodeAt(i);
+  if(new Uint8Array(new Uint16Array([1]).buffer)[0]!==1){
+    const step=Type.BYTES_PER_ELEMENT;
+    for(let k=0;k<bytes.length;k+=step)bytes.subarray(k,k+step).reverse();
+  }
+  return new Type(bytes.buffer);
+}
+const x=data.x=decode(data.x),lines=data.lines=decode(data.lines);
+data.y=data.y.map(v=>decode(v));
+const groups=[];
+if(data.ids){
+  const codes=decode(data.ids,Uint32Array),counts=new Uint32Array(data.groups.length);
+  data.ids=null;
+  for(const i of codes)counts[i]++;
+  for(const n of counts)groups.push(new Uint32Array(n));
+  counts.fill(0);
+  for(let i=0;i<codes.length;i++)groups[codes[i]][counts[codes[i]]++]=i;
+}
+const shared=Uint32Array.from({length:groups.length?0:data.count},(_,i)=>i);
+const label=index=>data.fields[index],total=groups.length|| (data.combine?data.fields.length:1);
+const styles=[['#006ba6',[]],['#bd4908',[8,4]],['#00795b',[10,3,2,3]],['#953e81',[3,3]],['#745688',[13,3]],['#96592e',[7,4,2,4]],['#25456a',[2,2]],['#b1224d',[11,4,4,3]]];
+const capacity=styles.length;
+const canvas=$('plot'),overlay=$('cross'),base=canvas.getContext('2d'),pen=overlay.getContext('2d');
+const clip=(v,a,b)=>Math.max(a,Math.min(b,v));
+function fmt(x,n=8){
+  if(!Number.isFinite(x))return '—';
+  const y=Number(x.toPrecision(n));
+  return Math.abs(y)>=1e8||Math.abs(y)>0&&Math.abs(y)<1e-5?y.toExponential().replace('e+','e'):String(y);
+}
+function textCell(row,value,cls){
+  const t=row.insertCell();t.textContent=value;
+  if(cls)t.className=cls;
+  return t;
+}
+function alertUser(msg=''){$('alert').hidden=!msg;$('alert').textContent=msg}
+function labelValue(el,value){
+  el.textContent=fmt(value,10);el.title=Number.isFinite(value)?String(value):'';
+}
+function search(indices,v,after=false){
+  let i=0,j=indices.length;
+  while(i<j){
+    const m=(i+j)>>>1,a=x[indices[m]];
+    if(a<v||after&&a===v)i=m+1;else j=m;
+  }
+  return i;
+}
+const first=groups.length?Math.min(...groups.map(g=>x[g[0]])):x[0];
+const last=groups.length?Math.max(...groups.map(g=>x[g[g.length-1]])):x[x.length-1];
+let lo=first,hi=last,focus=first,locked=false,series=[],log=false,drag=null,queued=false;
+let w,h,left,right,topEdge,bottom,xLow,xHigh,yLow,yHigh,zeroLine=false;
+const X=t=>left+(right-left)*((t-xLow)/(xHigh-xLow));
+const Y=v=>log&&v===0?bottom+12:bottom-(bottom-topEdge)*(((log?Math.log10(v):v)-yLow)/(yHigh-yLow));
+const at=u=>xLow+clip((u-left)/(right-left),0,1)*(xHigh-xLow);
+$('title').textContent=data.title||'监测表曲线';
+$('file').textContent=data.source+'　·　'+data.count.toLocaleString('zh-CN')+' 行';
+$('notes').textContent=Object.entries(data.where).map(([k,v])=>k+' = '+v).join('　');
+if(data.combine)$('field').add(new Option('共用刻度 · '+data.fields.length+' 列','0'));
+else data.fields.forEach((name,i)=>$('field').add(new Option(name,String(i))));
+for(let start=0;start<total;start+=capacity)$('page').add(new Option((start+1)+' – '+Math.min(total,start+capacity)+' / '+total,String(start)));
+$('pageRow').hidden=total<=capacity;
+$('scale').value=data.log?'log':'linear';
+$('window').hidden=!data.window;
+function reset(){lo=first;hi=last;focus=first;locked=false;render()}
+function choose(){
+  const field=Number($('field').value),start=Number($('page').value);
+  series=[];$('traces').replaceChildren();
+  $('measure').textContent=data.ylabel||(data.combine?'共用纵轴':label(field));
+  for(let i=start;i<Math.min(total,start+capacity);i++){
+    const name=groups.length?'G'+(i+1)+' · '+data.groups[i].join(' / '):label(data.combine?i:field);
+    const [color,dash]=styles[i-start];
+    const t={name,color,dash,ids:groups.length?groups[i]:shared,
+      y:data.y[data.combine?i:field],visible:true};
+    const box=document.createElement('label'),input=document.createElement('input'),key=document.createElement('span'),text=document.createElement('span');
+    input.type='checkbox';input.checked=true;key.className='stripe';key.style.borderColor=color;
+    key.style.borderTopStyle=dash.length?'dashed':'solid';
+    text.textContent=name;box.append(input,key,text);$('traces').appendChild(box);
+    input.onchange=()=>{
+      if(!input.checked&&series.filter(s=>s.visible).length<2){input.checked=true;alertUser('请至少保留一条曲线。');return}
+      t.visible=input.checked;render();
+    };
+    series.push(t);
+  }
+  locked=false;render();
+}
+function examine(t){
+  const {ids,y}=t;
+  t.start=search(ids,lo);t.stop=search(ids,hi,true);
+  t.low=-1;t.high=-1;t.count=0;t.positive=Infinity;
+  for(let k=t.start;k<t.stop;k++){
+    const j=ids[k],v=y[j];
+    if(!Number.isFinite(v))continue;
+    if(t.low<0||v<y[t.low])t.low=j;
+    if(t.high<0||v>y[t.high])t.high=j;
+    if(v>0)t.positive=Math.min(t.positive,v);
+    t.count++;
+  }
+}
+function extremaCell(row,t,idx){
+  const c=textCell(row,'—');
+  if(idx<0)return;
+  const btn=document.createElement('button');labelValue(btn,t.y[idx]);
+  btn.title=String(t.y[idx])+' · X = '+x[idx]+' · 原表第 '+lines[idx]+' 行';
+  btn.onclick=()=>{locked=true;focus=x[idx];cursor()};
+  btn.disabled=!t.visible;c.replaceChildren(btn);
+}
+function buildRows(){
+  const body=$('readings');body.replaceChildren();
+  for(const t of series){
+    const r=body.insertRow();
+    if(!t.visible)r.dataset.off='1';
+    const name=textCell(r,t.name);name.style.color=t.color;
+    t.xcell=textCell(r,'—');t.ycell=textCell(r,'—','near');t.source=textCell(r,'—','dim');
+    extremaCell(r,t,t.low);extremaCell(r,t,t.high);
+    textCell(r,t.count.toLocaleString('zh-CN')+' / '+(t.stop-t.start).toLocaleString('zh-CN'));
+  }
+}
+function render(){
+  alertUser();
+  $('lo').value=lo;$('hi').value=hi;
+  $('scope').textContent=data.xlabel+'　'+fmt(lo,12)+' – '+fmt(hi,12);
+  let a=Infinity,b=-Infinity,smallest=Infinity;
+  for(const t of series){
+    examine(t);
+    if(!t.visible||!t.count)continue;
+    a=Math.min(a,t.y[t.low]);b=Math.max(b,t.y[t.high]);smallest=Math.min(smallest,t.positive);
+  }
+  buildRows();
+  log=$('scale').value==='log';
+  if(!Number.isFinite(a)){a=0;b=1;log=false;alertUser('当前区间没有可绘制的有效值，请扩大区间或选择其他曲线。')}
+  else if(log&&(a<0||b===0)){
+    log=false;$('scale').value='linear';
+    alertUser('对数轴要求非负值且至少有一个正数。当前使用线性刻度。');
+  }
+  zeroLine=log&&a===0;
+  if(log){a=Math.log10(smallest);b=Math.log10(b)}
+  const pad=b===a?(log ? .5 : Math.abs(a)*.04||1):.09*(b-a);
+  yLow=a-pad;yHigh=b+pad;
+  const span=hi===lo?Math.max(1e-6,Math.abs(lo)*.025):0;
+  xLow=lo-span;xHigh=hi+span;
+  focus=clip(focus,lo,hi);
+  $('tip').textContent=zeroLine?'下沿空心圆为零值。拖选放大，双击恢复全段。':'拖选放大，双击恢复全段。只显示实际样本。';
+  repaint();
+}
+function resize(){
+  w=canvas.clientWidth;h=canvas.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  for(const ctx of [base,pen]){
+    ctx.canvas.width=Math.round(w*dpr);ctx.canvas.height=Math.round(h*dpr);
+    ctx.setTransform(ctx.canvas.width/w,0,0,ctx.canvas.height/h,0,0);
+  }
+  repaint();
+}
+function ticks(a,b,n){
+  const step=(b-a)/n,base=10**Math.floor(Math.log10(step));
+  const d=base*([1,2,2.5,5,10].find(k=>k*base>=step)||10),out=[];
+  const start=Math.ceil(a/d)*d;
+  for(let i=0;i<n+2;i++){
+    const v=start+i*d;
+    if(v>b)break;
+    out.push(Math.abs(v)<d*1e-9?0:v);
+  }
+  return out;
+}
+function logTicks(a,b,n){
+  const result=[],stride=Math.max(1,Math.ceil((b-a)/n));
+  const factors=b-a<=1.1?[1,1.5,2,3,4,5,7]:b-a<=n/2?[1,2,5]:[1];
+  for(let e=Math.max(-323,Math.floor(a/stride)*stride);e<=Math.min(308,b);e+=stride){
+    for(const f of factors){
+      const pos=e+Math.log10(f);
+      if(pos>=a&&pos<=b&&pos<=Math.log10(Number.MAX_VALUE))result.push(pos);
+    }
+  }
+  if(result.length<2)return ticks(a,b,n);
+  return result;
+}
+function axes(){
+  const ox=lo!==hi&&Math.abs(lo)>1e4*(hi-lo)?lo:0;
+  const oy=!log&&Math.abs(yLow)>1e5*(yHigh-yLow)?series.find(t=>t.visible&&t.low>=0):null;
+  const yShift=oy?oy.y[oy.low]:0;
+  const tickCount=Math.max(3,Math.floor(h/65));
+  const yt=log?logTicks(yLow,yHigh,tickCount):ticks(yLow-yShift,yHigh-yShift,tickCount);
+  const yy=yt.map(v=>log?fmt(10**v,5):fmt(v,7));
+  base.font='12px Consolas,monospace';base.textBaseline='middle';base.fillStyle='#466276';
+  left=Math.max(54,Math.min(w*.29,14+Math.max(0,...yy.map(s=>base.measureText(s).width))));
+  right=w-Math.min(52,w*.091);topEdge=yShift?34:18;bottom=h-(zeroLine?64:51);
+  base.strokeStyle='#dbe6ea';base.lineWidth=1;
+  base.textAlign='right';
+  for(let i=0;i<yt.length;i++){
+    const u=bottom-(yt[i]+yShift-yLow)/(yHigh-yLow)*(bottom-topEdge);
+    base.beginPath();base.moveTo(left,u);base.lineTo(right,u);base.stroke();
+    base.fillText(yy[i],left-8,u,left-10);
+  }
+  if(zeroLine)base.fillText('0',left-8,bottom+12);
+  base.textAlign='center';
+  const xt=lo===hi?[lo]:ticks(xLow-ox,xHigh-ox,Math.max(2,Math.floor((right-left)/103)));
+  base.setLineDash([2,3]);base.strokeStyle='#dbe4e9';
+  for(const t of xt){
+    const u=X(t+ox);
+    base.beginPath();base.moveTo(u,topEdge);base.lineTo(u,bottom);base.stroke();
+    base.fillText(fmt(t,9),u,h-33,Math.min(90,(right-left)/Math.max(1,xt.length)));
+  }
+  base.setLineDash([]);
+  base.font='13px system-ui,"Microsoft YaHei",sans-serif';base.fillStyle='#173951';
+  base.fillText(data.xlabel+(ox?'  −  ('+String(ox)+')':''),(left+right)/2,h-11,right-left);
+  if(yShift)base.fillText('纵轴刻度已减去 '+String(yShift),(left+right)/2,13,right-left);
+}
+function drawSeries(t){
+  const {ids,y}=t;
+  const dots=t.stop-t.start<=60;
+  let col=-1,first=-1,last=-1,min=-1,max=-1,length=0,lastZero=-1;
+  const marks=[],zeros=[];
+  function vertex(j){
+    const u=X(x[j]),v=Y(y[j]);
+    if(!length)base.moveTo(u,v);else base.lineTo(u,v);
+    if(dots)marks.push(j);length++;
+  }
+  function flush(){
+    if(first===-1)return;
+    vertex(first);
+    const i=Math.min(min,max),j=Math.max(min,max);
+    if(i!==first&&i!==last)vertex(i);
+    if(j!==first&&j!==last&&j!==i)vertex(j);
+    if(last!==first)vertex(last);
+    first=-1;
+  }
+  function endRun(){
+    if(first!==-1)flush();
+    if(length===1&&!dots)marks.push(last);
+    length=0;
+  }
+  base.strokeStyle=t.color;base.fillStyle=t.color;base.lineWidth=1.9;
+  base.lineJoin='round';base.setLineDash(t.dash);base.beginPath();
+  for(let k=t.start;k<t.stop;k++){
+    const j=ids[k],v=y[j],pixel=Math.floor(X(x[j]));
+    if(!Number.isFinite(v)||log&&v===0){
+      endRun();
+      if(v===0&&pixel!==lastZero){zeros.push(j);lastZero=pixel}
+      continue;
+    }
+    if(first===-1||col!==pixel){
+      flush();col=pixel;first=min=max=j;
+    }else{
+      if(v<y[min])min=j;
+      if(v>y[max])max=j;
+    }
+    last=j;
+  }
+  endRun();base.stroke();base.setLineDash([]);
+  for(const j of marks){
+    base.beginPath();base.arc(X(x[j]),Y(y[j]),2.6,0,Math.PI*2);base.fill();
+  }
+  for(const j of zeros){
+    base.beginPath();base.arc(X(x[j]),Y(0),3.2,0,Math.PI*2);base.stroke();
+  }
+}
+function repaint(){
+  if(!w||w<120)return;
+  base.clearRect(0,0,w,h);axes();
+  for(const t of series)if(t.visible&&t.count)drawSeries(t);
+  cursor();
+}
+function nearby(t){
+  if(t.stop===t.start)return -1;
+  const k=clip(search(t.ids,focus),t.start,t.stop-1);
+  if(k>t.start&&Math.abs(x[t.ids[k-1]]-focus)<=Math.abs(x[t.ids[k]]-focus))return t.ids[k-1];
+  return t.ids[k];
+}
+function point(t,i){
+  const y=t.y[i];if(!Number.isFinite(y))return;
+  pen.beginPath();pen.arc(X(x[i]),Y(y),4.5,0,2*Math.PI);
+  pen.fillStyle='white';pen.fill();pen.strokeStyle=t.color;pen.lineWidth=2.2;pen.stroke();
+}
+function cursor(){
+  queued=false;
+  if(!w)return;
+  pen.clearRect(0,0,w,h);
+  const u=X(focus);
+  pen.strokeStyle='#597488';pen.lineWidth=1;pen.setLineDash([3,4]);
+  pen.beginPath();pen.moveTo(u,topEdge);pen.lineTo(u,bottom);pen.stroke();pen.setLineDash([]);
+  if(drag){
+    pen.fillStyle='#1a90902c';pen.fillRect(Math.min(drag.a,drag.b),topEdge,Math.abs(drag.a-drag.b),bottom-topEdge);
+  }
+  $('fixed').textContent=locked?'已锁定':'跟随指针';
+  $('reading').textContent='X = '+fmt(focus,12);$('reading').title=String(focus);
+  for(const t of series){
+    const i=nearby(t);
+    labelValue(t.xcell,x[i]);labelValue(t.ycell,t.y[i]);t.source.textContent=i<0?'—':String(lines[i]);
+    if(i>=0&&t.visible)point(t,i);
+  }
+}
+function selectRange(a,b){
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a>=b||!Number.isFinite(b-a)){
+    alertUser('请输入起点小于终点的有限区间。');return;
+  }
+  const start=Math.max(first,a),end=Math.min(last,b);
+  if(start>end||!series.some(t=>t.visible&&search(t.ids,end,true)>search(t.ids,start))){
+    alertUser('所选区间内没有当前曲线的观测点，已保留上次范围。');return;
+  }
+  lo=start;hi=end;locked=false;render();
+}
+function advance(step){
+  let dest=step>0?Infinity:-Infinity;
+  for(const t of series){
+    if(!t.visible)continue;
+    const k=step>0?search(t.ids,focus,true):search(t.ids,focus)-1;
+    if(k<t.start||k>=t.stop)continue;
+    dest=step>0?Math.min(dest,x[t.ids[k]]):Math.max(dest,x[t.ids[k]]);
+  }
+  if(Number.isFinite(dest)){focus=dest;locked=true;cursor()}
+}
+const pixel=e=>clip(e.clientX-overlay.getBoundingClientRect().left,left,right);
+overlay.onpointermove=e=>{
+  if(locked&&!drag||drag&&e.pointerId!==drag.id)return;
+  const u=pixel(e);
+  if(drag)drag.b=u;
+  focus=clip(at(u),lo,hi);
+  if(!queued){queued=true;requestAnimationFrame(cursor)}
+};
+overlay.onpointerdown=e=>{
+  if(e.button!==0||drag)return;
+  const u=pixel(e);
+  drag={id:e.pointerId,a:u,b:u};overlay.setPointerCapture(e.pointerId);
+};
+overlay.onpointerup=e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  const a=drag.a,b=pixel(e);drag=null;
+  if(Math.abs(a-b)>5)selectRange(at(Math.min(a,b)),at(Math.max(a,b)));
+  else{focus=clip(at(b),lo,hi);locked=true}
+  cursor();
+};
+overlay.onpointercancel=overlay.onlostpointercapture=e=>{
+  if(drag&&drag.id===e.pointerId){drag=null;cursor()}
+};
+overlay.ondblclick=reset;
+overlay.onkeydown=e=>{
+  if(e.key==='ArrowLeft')advance(-1);
+  else if(e.key==='ArrowRight')advance(1);
+  else if(e.key==='Escape'){locked=false;cursor()}
+  else if(e.key==='0')reset();
+  else return;
+  e.preventDefault();
+};
+$('apply').onclick=()=>selectRange($('lo').valueAsNumber,$('hi').valueAsNumber);
+$('window').onclick=()=>selectRange(...data.window);
+$('reset').onclick=reset;
+$('unzoom').onclick=()=>{
+  if(hi===lo){reset();return}
+  const d=(hi-lo)/2;selectRange(lo-d,hi+d);
+};
+$('field').onchange=$('page').onchange=choose;
+$('scale').onchange=render;
+$('unlock').onclick=()=>{locked=false;cursor()};
+$('previous').onclick=()=>advance(-1);
+$('next').onclick=()=>advance(1);
+choose();resize();
+if('ResizeObserver' in window)new ResizeObserver(resize).observe($('frame'));
+else window.addEventListener('resize',resize);
+</script>
+</body>
+</html>

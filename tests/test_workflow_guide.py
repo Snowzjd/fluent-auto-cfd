@@ -57,7 +57,7 @@ def test_offline_guide_identifiers_copy_and_routes():
         "log",
         "plot",
     }
-    assert {"compare", "refCase", "refData", "moreFields", "band", "colors", "view"} <= page.ids
+    assert {"compare", "refCase", "refData", "moreFields", "band", "colors", "view", "chartView"} <= page.ids
     for flag in ("--viewer", "--reference", "--bounds", "--range", "--exceptions", "--bins", "--group-by", "--where"):
         assert flag in script
     assert "writeText(block.firstChild.textContent)" in script

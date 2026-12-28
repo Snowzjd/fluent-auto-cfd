@@ -2,18 +2,11 @@
 
 from __future__ import annotations
 
-import base64
-import json
-from pathlib import Path
-
 import numpy as np
 
+from . import viewer_payload
 from .face_plots import label
-
-
-def _encode(data, dtype="<f8"):
-    raw = np.ascontiguousarray(data, dtype=dtype)
-    return base64.b64encode(raw).decode("ascii")
+from .viewer_payload import encode as _encode
 
 
 def write(path, zone, data, scales, domain, clock, source):
@@ -55,13 +48,4 @@ def write(path, zone, data, scales, domain, clock, source):
         "view": zone.get("projection_axes", "xy" if data["centers"].shape[1] == 2 else "iso"),
         "fields": fields,
     }
-    text = (
-        json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
-        .replace("<", "\\u003c")
-        .replace(">", "\\u003e")
-        .replace("&", "\\u0026")
-    )
-    page = Path(__file__).with_name("face_view.html").read_text(encoding="utf-8")
-    if page.count("%%POINTS%%") != 1:
-        raise ValueError("Incomplete face viewer template")
-    path.write_text(page.replace("%%POINTS%%", text), encoding="utf-8", newline="\n")
+    viewer_payload.write(path, "face_view.html", "%%POINTS%%", obj)

@@ -41,6 +41,7 @@ def _selection(args):
                 args.y,
                 args.where,
                 args.group_by,
+                args.viewer,
                 args.combine,
                 args.time_s,
                 args.stats_window_s,
@@ -83,6 +84,7 @@ def _selection(args):
         "where": dict(args.where),
         **({"group_by": args.group_by} if args.group_by else {}),
         "combine": args.combine,
+        **({"viewer": True} if args.viewer else {}),
         "log_y": args.log_y,
         "time_s": args.time_s,
         "statistics": time_stats.request(args) or {"window_s": None},
@@ -216,6 +218,8 @@ section{margin-top:8px;padding:9px 15px;background:#f3f8fa;border-radius:6px}
         emit(
             '<p><a href="observations.csv">选定数据与原表行号</a>　<a href="plot.json">来源和校验清单</a></p>'
         )
+        if "viewer" in meta:
+            emit(f'<p><a href="{meta["viewer"]}">交互曲线 · 放大局部、定位峰值和原表行号</a></p>')
         if opts["statistics"]["window_s"]:
             emit(
                 "<p>统计窗口 "
@@ -424,6 +428,11 @@ def _build(stage, data, source, options, lines, values, codes=None):
         meta = _wide(stage, data, source, options, lines, values)
     else:
         meta = _grouped(stage, data, source, options, lines, values, codes)
+    if options.get("viewer"):
+        from . import table_view
+
+        meta["viewer"] = "chart-view.html"
+        table_view.write(stage / meta["viewer"], meta, lines, values, codes)
     _html(stage / "index.html", meta)
     meta["files"] = {p.name: signature(p) for p in sorted(stage.iterdir())}
     document(stage / _RECEIPT, meta)
@@ -480,6 +489,7 @@ def run(args):
         "plot_sha256": expected,
         "integrity": "pinned" if args.plot_sha256 else "self_consistency",
         "series": meta["series"],
+        **({"viewer": meta["viewer"]} if "viewer" in meta else {}),
         "rows": data["selected_rows"],
         "plots": meta["plots"],
         **({"passed": meta["status"] != "review_required"} if args.strict else {}),

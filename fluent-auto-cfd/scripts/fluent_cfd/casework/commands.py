@@ -243,7 +243,14 @@ def register(actions):
         help="restrict --time-s statistics only, preserving the full chart and CSV",
     )
     chart.add_argument("--log-y", action="store_true", help="logarithmic value axis, mark zeros separately")
-    chart.add_argument("--strict", action="store_true", help="exit 1 if selected values are missing")
+    chart.add_argument(
+        "--viewer",
+        action="store_true",
+        help="add an offline inspector with original row numbers, local extrema and zoom",
+    )
+    chart.add_argument(
+        "--strict", action="store_true", help="exit 1 for missing values or empty group windows"
+    )
     _figure_args(chart)
     chart.set_defaults(plots=True)
     catalog = subs.add_parser("catalog", help="index local CFF saves by Data references and solver clocks")

@@ -216,6 +216,8 @@ $result.index</pre>
 <label data-on="plot">筛选条件（可留空）<input id="where" placeholder="例如 quantity=temperature" spellcheck="false"></label>
 <label data-on="plot">图题（可留空）<input id="chartTitle" placeholder="最多 20 个汉字" spellcheck="false"></label>
 <label data-on="plot">纵轴标注（可留空）<input id="ylabel" placeholder="例如 体积加权温度 [K]" spellcheck="false"></label>
+<label data-on="plot">曲线交互页<select id="chartView"><option value="yes">启用缩放与逐点查看</option><option value="no">仅生成静态图和统计表</option></select></label>
+<label data-on="plot">横轴标注（可留空）<input id="xlabel" placeholder="例如 轴向位置 [m]" spellcheck="false"></label>
 <label data-on="plot">横轴含义<select id="clock"><option value="plain">一般坐标或迭代号</option><option value="time">物理时间（秒）</option></select></label>
 <label data-on="plot">纵轴比例<select id="yscale"><option value="linear">线性</option><option value="log">对数（须非负）</option></select></label>
 <label data-on="face">面区名<input id="faceZone" value="outlet" spellcheck="false"></label>
@@ -246,6 +248,9 @@ $result.index</pre>
 <p id="intent" class="tip"></p>
 <pre id="recipe" aria-live="polite">请选择操作</pre>
 <p id="tip" class="tip"></p>
+<details><summary>用已有表格比较曲线和查找峰值</summary>
+<p>先查列名，再选“用表格数据绘图”。若同一时刻有不同面区的数值，可在分组列填 <code>zone</code>。一张表包含多种物理量时，在筛选条件里指定目标量，如 <code>quantity=temperature</code>。使用表中实际列名和值。</p>
+<p>从 <code>index.html</code> 打开交互曲线。拖选放大，点击表中的区间最小或最大值定位采样点。不同组的时刻可以不一致，请同时核对近点横坐标、数值与原表行号。交互页可查看所有选定数据，需按工程文件保管。</p></details>
 <details><summary>截面与整场统计怎么选</summary>
 <p><strong>查某处的数值</strong>　选择截面云图。打开 <code>index.html</code>，点“交互查看截面”。可切换字段、按编号找单元、缩放和设置色标。长窄几何请看拉伸倍数，判断尺寸时切到等比例。灰色代表这个区域没有该值。要看流线或剖线，请看报告中的静态图。</p>
 <p><strong>查整块区域</strong>　选择整场统计。每个单元区独立统计，三维按单元体积加权，二维按平面面积加权。沿轴分组按单元形心归属，保留空段。筛查区间包括上下限，选择“仅导出区间外的单元”可减少大算例的文件体积。</p>
@@ -394,6 +399,8 @@ function recipe(){
         if(names.has(key)&&key!==val("colX")&&key!==val("colY"))throw Error("分组和筛选请用不同的列。");
         args.push("--where",quote(key),quote(clause.slice(cut+1).trim()));
       }
+      if(val("chartView")==="yes")args.push("--viewer");
+      if(val("xlabel"))args.push("--x-label",arg("xlabel"));
       if(val("chartTitle"))args.push("--title",arg("chartTitle"));
       if(val("ylabel"))args.push("--y-label",arg("ylabel"));
       if(val("clock")==="time") args.push("--time-s");

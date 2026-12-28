@@ -79,6 +79,7 @@ ASSETS = {
     "scripts/fluent_cfd/post/cell_map.html",
     "scripts/fluent_cfd/casework/face_view.html",
     "scripts/fluent_cfd/casework/section_view.html",
+    "scripts/fluent_cfd/casework/table_view.html",
 }
 # Entry points and dynamic workers may be loaded by path rather than by import.
 REQUIRED = (
@@ -98,6 +99,8 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/figure_export.py",
         "scripts/fluent_cfd/casework/face_view.py",
         "scripts/fluent_cfd/casework/section_view.py",
+        "scripts/fluent_cfd/casework/table_view.py",
+        "scripts/fluent_cfd/casework/viewer_payload.py",
         "scripts/fluent_cfd/casework/face_maps.py",
         "scripts/fluent_cfd/casework/face_plots.py",
         "scripts/fluent_cfd/casework/frames.py",

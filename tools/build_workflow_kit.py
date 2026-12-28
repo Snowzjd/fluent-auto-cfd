@@ -32,6 +32,7 @@ RUNTIME = {
 }
 TEMPLATE = "AutoCFD/_internal/fluent_cfd/casework/face_view.html"
 SECTION = "AutoCFD/_internal/fluent_cfd/casework/section_view.html"
+TABLE = "AutoCFD/_internal/fluent_cfd/casework/table_view.html"
 REFERENCE = "AutoCFD/fluent-auto-cfd/references/field-visualization.md"
 RUNTIME_DIRS = (
     "AutoCFD/licenses/",
@@ -75,13 +76,12 @@ def _runtime_entries(portable):
         any(n.startswith(parent.lower()) for n in names) for parent in RUNTIME_DIRS
     ):
         raise ValueError("Incomplete portable build")
-    if not all(key in portable.namelist() for key in (TEMPLATE, SECTION, REFERENCE)):
+    if not all(key in portable.namelist() for key in (TEMPLATE, SECTION, TABLE, REFERENCE)):
         raise ValueError("Missing interactive viewer or plotting instructions")
-    template = ROOT / "fluent-auto-cfd/scripts/fluent_cfd/casework/face_view.html"
-    if portable.read(TEMPLATE) != template.read_bytes():
-        raise ValueError("Outdated face viewer template")
-    if portable.read(SECTION) != template.with_name("section_view.html").read_bytes():
-        raise ValueError("Outdated section viewer template")
+    for key in (TEMPLATE, SECTION, TABLE):
+        template = ROOT / "fluent-auto-cfd/scripts/fluent_cfd/casework" / Path(key).name
+        if portable.read(key) != template.read_bytes():
+            raise ValueError(f"Outdated viewer template: {template.name}")
     lines = portable.read("AutoCFD/THIRD-PARTY.txt").decode("utf-8").splitlines()
     if len(lines) < 2 or lines[1] != build_skill.scripts_identity(ROOT):
         raise ValueError("Console and Skill workflow inputs differ")
