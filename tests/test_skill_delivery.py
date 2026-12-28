@@ -50,7 +50,9 @@ def test_install_checks_payload_and_never_overwrites_existing_skill(release, tmp
     with pytest.raises(FileExistsError):
         build_skill.install(archive, root.parent)
     target = tmp_path / "用户 项目" / ".agents" / "skills"
-    run = _isolated(tmp_path, build_skill.__file__, "--install", archive, "--skills-dir", target)
+    run = _isolated(
+        tmp_path, build_skill.__file__, "--install", archive, "--skills-dir", target
+    )
     assert run.returncode == 0, run.stderr
     assert Path(json.loads(run.stdout)["installed"]) == target / build_skill.NAME
     assert [d.name for d in target.iterdir()] == [build_skill.NAME]
@@ -104,10 +106,24 @@ def test_no_ambiguous_install_options(args):
         ("probe", {"numpy", "h5py"}),
         ("case", {"psutil", "pydantic", "pyyaml", "numpy", "h5py", "matplotlib"}),
         ("mesh", {"psutil", "pydantic", "pyyaml"}),
-        ("post", {"psutil", "pydantic", "pyyaml", "numpy", "scipy", "matplotlib", "pyvista", "vtk"}),
+        (
+            "post",
+            {
+                "psutil",
+                "pydantic",
+                "pyyaml",
+                "numpy",
+                "scipy",
+                "matplotlib",
+                "pyvista",
+                "vtk",
+            },
+        ),
     ],
 )
-def test_checks_are_read_only_profile_specific_and_work_without_pip(release, tmp_path, profile, wanted):
+def test_checks_are_read_only_profile_specific_and_work_without_pip(
+    release, tmp_path, profile, wanted
+):
     _, root = release
     run = _isolated(tmp_path, root / "scripts/check_env.py", profile)
     assert run.returncode == int(bool(wanted)), run.stderr
@@ -127,7 +143,15 @@ def test_no_distribution_import_for_presence_check(monkeypatch):
     original = builtins.__import__
 
     def guard(name, *args, **kw):
-        if name in {"matplotlib", "numpy", "h5py", "psutil", "pydantic", "yaml", "vtkmodules"}:
+        if name in {
+            "matplotlib",
+            "numpy",
+            "h5py",
+            "psutil",
+            "pydantic",
+            "yaml",
+            "vtkmodules",
+        }:
             forbid(name)
         return original(name, *args, **kw)
 
@@ -188,3 +212,35 @@ def test_log_and_csv_use_only_stdlib_after_install(release, tmp_path):
     with (target / "residuals.csv").open(encoding="utf-8-sig", newline="") as f:
         assert len(list(csv.DictReader(f))) == 2
     assert build_skill.collect(root) == build_skill.collect(BASE)
+
+
+@pytest.mark.parametrize(
+    "entry,banner",
+    [("auto_cfd.py", "fluent-auto-cfd"), ("auto_cfd_case.py", "AutoCFD")],
+)
+def test_isolated_cli_loads_only_installed_siblings(release, tmp_path, entry, banner):
+    _, root = release
+    version = (root / "VERSION").read_text("ascii").strip()
+    cmd = root / "scripts" / entry
+    (tmp_path / "auto_cfd.py").write_text("raise AssertionError('wrong directory')")
+    (tmp_path / "fluent_cfd.py").write_text("raise AssertionError('wrong module')")
+    result = _isolated(tmp_path, cmd, "--version")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == f"{banner} {version}"
+    data = tmp_path / "日志 记录.trn"
+    data.write_text(
+        "Flow time = 0.1s, time step = 1\nFlow time = 0.2s, time step = 2\n",
+        encoding="ascii",
+    )
+    reading = _isolated(tmp_path, cmd, "case", "log", data)
+    assert reading.returncode == 0, reading.stderr
+    assert json.loads(reading.stdout)["latest_clock"]["step"] == 2
+
+
+def test_same_version_inputs_match_only_for_same_workflow_code(release):
+    _, root = release
+    assert build_skill.scripts_identity(BASE) == build_skill.scripts_identity(root)
+    data = build_skill.collect(root)
+    data["scripts/fluent_cfd/__init__.py"] = b'__version__ = "0.0.0"\n'
+    with pytest.raises(ValueError, match="script version"):
+        build_skill._validate(data)

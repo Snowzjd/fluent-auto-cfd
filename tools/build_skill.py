@@ -86,6 +86,18 @@ REQUIRED = (
         "scripts/auto_cfd.py",
         "scripts/auto_cfd_case.py",
         "scripts/check_env.py",
+        "scripts/fluent_cfd/casework/catalog.py",
+        "scripts/fluent_cfd/casework/cloud.py",
+        "scripts/fluent_cfd/casework/figure_export.py",
+        "scripts/fluent_cfd/casework/frames.py",
+        "scripts/fluent_cfd/casework/profiles.py",
+        "scripts/fluent_cfd/casework/review.py",
+        "scripts/fluent_cfd/casework/section.py",
+        "scripts/fluent_cfd/casework/slices.py",
+        "scripts/fluent_cfd/casework/telemetry.py",
+        "scripts/fluent_cfd/casework/time_stats.py",
+        "scripts/fluent_cfd/casework/trends.py",
+        "scripts/fluent_cfd/casework/watch.py",
         "scripts/fluent_cfd/casework/probe.py",
         "scripts/fluent_cfd/casework/history.py",
         "scripts/fluent_cfd/casework/workbook.py",
@@ -268,6 +280,11 @@ def _validate(content: dict[str, bytes]) -> str:
         or len(version) > 64
     ):
         raise ValueError("Invalid release version")
+    module = content["scripts/fluent_cfd/__init__.py"].decode("utf-8-sig")
+    if not re.search(
+        rf'^__version__ = "{re.escape(version)}"\s*$', module, re.MULTILINE
+    ):
+        raise ValueError("Workflow script version and VERSION differ")
     doc = content["SKILL.md"].decode("utf-8").replace("\r\n", "\n")
     front = re.match(r"---\n(.*?)\n---(?:\n|$)", doc, re.DOTALL)
     if (
@@ -286,6 +303,17 @@ def _manifest(content: dict[str, bytes]) -> bytes:
         f"{hashlib.sha256(content[key]).hexdigest()}  {key}\n"
         for key in sorted(content)
     ).encode("utf-8")
+
+
+def scripts_identity(source: Path) -> str:
+    """Digest the reviewed Python and template inputs to detect mixed same-version builds."""
+    content = collect(source)
+    inputs = {
+        key: data
+        for key, data in content.items()
+        if key.startswith(("scripts/", "templates/"))
+    }
+    return "Workflow inputs SHA-256 " + hashlib.sha256(_manifest(inputs)).hexdigest()
 
 
 def _checksum(path: Path) -> bytes:

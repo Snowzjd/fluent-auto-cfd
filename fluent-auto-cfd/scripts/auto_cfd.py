@@ -7,9 +7,16 @@ import math
 from pathlib import Path
 import sys
 
+# Isolated or safe-path Python omits the script directory. Add only the
+# installed, absolute sibling directory, never a caller-controlled working directory.
+if __name__ == "__main__" and getattr(sys.flags, "safe_path", False) and not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 
 def parser(*, case_only=False):
+    from fluent_cfd import __version__
     app = argparse.ArgumentParser(description="Fluent Solver automation and offline evidence checks")
+    app.add_argument("--version", action="version", version=f"fluent-auto-cfd {__version__}")
     actions = app.add_subparsers(dest="command", required=True)
     actions.add_parser("discover", help="list verified launchers without starting Fluent")
     from fluent_cfd.casework import commands as case_commands
@@ -268,7 +275,7 @@ def invoke(args, *, on_run=None):
 def main(argv=None):
     # Avoid loading unrelated mesh, optimization and diagnostics models for read-only lookups.
     argv = sys.argv[1:] if argv is None else list(argv)
-    case_only = bool(argv) and argv[0] in ("case", "discover")
+    case_only = bool(argv) and argv[0] in ("case", "discover", "--version")
     return dispatch(parser(case_only=case_only).parse_args(argv))
 
 

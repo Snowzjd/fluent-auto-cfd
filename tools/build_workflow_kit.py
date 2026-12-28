@@ -30,7 +30,11 @@ RUNTIME = {
     "AutoCFD/README.md",
     "AutoCFD/THIRD-PARTY.txt",
 }
-RUNTIME_DIRS = ("AutoCFD/licenses/", "AutoCFD/_internal/", "AutoCFD/fluent-auto-cfd/references/")
+RUNTIME_DIRS = (
+    "AutoCFD/licenses/",
+    "AutoCFD/_internal/",
+    "AutoCFD/fluent-auto-cfd/references/",
+)
 
 
 def _runtime_entries(portable):
@@ -52,14 +56,26 @@ def _runtime_entries(portable):
         names.add(name.casefold())
         if name.startswith("AutoCFD/_internal/matplotlib/mpl-data/sample_data/"):
             continue
-        if path.suffix.lower() in {".h5", ".cas", ".dat", ".jou", ".trn", ".lic", ".log", ".key"}:
+        if path.suffix.lower() in {
+            ".h5",
+            ".cas",
+            ".dat",
+            ".jou",
+            ".trn",
+            ".lic",
+            ".log",
+            ".key",
+        }:
             raise ValueError(f"Unexpected solver or local artifact: {name}")
         yield item
     if not all(n.casefold() in names for n in RUNTIME) or not all(
         any(n.startswith(parent.lower()) for n in names) for parent in RUNTIME_DIRS
     ):
         raise ValueError("Incomplete portable build")
-    banner = portable.read("AutoCFD/THIRD-PARTY.txt").decode("utf-8").splitlines()[0]
+    lines = portable.read("AutoCFD/THIRD-PARTY.txt").decode("utf-8").splitlines()
+    if len(lines) < 2 or lines[1] != build_skill.scripts_identity(ROOT):
+        raise ValueError("Console and Skill workflow inputs differ")
+    banner = lines[0]
     if banner != f"Fluent Auto CFD | Existing Case CLI {VERSION}":
         raise ValueError("Console and Skill versions differ")
     if portable.read("AutoCFD/README.md") != (ROOT / "CASE_PORTABLE.md").read_bytes():
@@ -87,22 +103,33 @@ def build(portable: Path, out: Path) -> Path:
         if skill.name.encode() not in guide:
             raise ValueError("Incorrect Skill version in guide")
         checksums = {}
-        with zipfile.ZipFile(portable) as runtime, zipfile.ZipFile(stage / dest.name, "x") as kit:
+        with (
+            zipfile.ZipFile(portable) as runtime,
+            zipfile.ZipFile(stage / dest.name, "x") as kit,
+        ):
 
             def add(name, content):
                 entry = zipfile.ZipInfo(PREFIX + name)
                 entry.create_system = 0
-                kit.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+                kit.writestr(
+                    entry, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6
+                )
                 checksums[name] = hashlib.sha256(content).hexdigest()
 
             for item in _runtime_entries(runtime):
                 add(item.filename, runtime.read(item))
-            for item in (skill, build_skill.sidecar(skill), ROOT / "tools/build_skill.py"):
+            for item in (
+                skill,
+                build_skill.sidecar(skill),
+                ROOT / "tools/build_skill.py",
+            ):
                 add("Skill/" + item.name, item.read_bytes())
             add(GUIDE, guide)
             add(
                 "SHA256SUMS.txt",
-                "".join(f"{checksums[k]}  {k}\n" for k in sorted(checksums)).encode("utf-8"),
+                "".join(f"{checksums[k]}  {k}\n" for k in sorted(checksums)).encode(
+                    "utf-8"
+                ),
             )
         with zipfile.ZipFile(stage / dest.name) as kit:
             if len(kit.namelist()) != len(checksums):
@@ -117,7 +144,9 @@ def build(portable: Path, out: Path) -> Path:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "portable", type=Path, help="matching local ZIP from tools/build_case_portable.py"
+        "portable",
+        type=Path,
+        help="matching local ZIP from tools/build_case_portable.py",
     )
     parser.add_argument("out", type=Path, help="output directory")
     args = parser.parse_args()

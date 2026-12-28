@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Fluent Auto CFD 0.4.0 · 独立工作流使用说明</title>
+<title>Fluent Auto CFD 0.5.0 · 独立工作流使用说明</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#142f42;--muted:#506777;--green:#00685e;--line:#d6e2e6;--mint:#e4f5f0}
@@ -53,7 +53,7 @@ footer{color:var(--muted);font-size:14px;margin:18px auto;text-align:center}
 <path id="line" d="M0 0 C115 0 150 105 243 37 S339 18 399 23"/></defs>
 <g stroke="url(#flow)" stroke-width="1.6"><use href="#line" y="-6"/><use href="#line" y="6"/><use href="#line" y="18"/><use href="#line" y="30"/><use href="#line" y="42"/><use href="#line" y="54"/><use href="#line" y="66"/><use href="#line" y="78"/><use href="#line" y="90"/><use href="#line" y="102"/><use href="#line" y="114"/><use href="#line" y="126"/><use href="#line" y="138"/><use href="#line" y="150"/></g>
 </svg>
-<div>FLUENT AUTO CFD <span>0.4.0</span></div>
+<div>FLUENT AUTO CFD <span>0.5.0</span></div>
 <h1>从已有 Case 开始计算</h1>
 <p>独立工作流 · Windows x64 便携命令行 · 可选项目级 Skill</p>
 </header>
@@ -138,7 +138,7 @@ $files = @('--case', "$root\model.cas.h5", '--data', "$root\model.dat.h5")
 <details><summary>在项目中安装并检查环境</summary>
 <p>使用 64 位 Python 3.12，建议在独立虚拟环境中操作。替换目标项目路径。安装器只校验和解包。依赖安装需要可用包源，离线机请预先准备匹配的 wheel。</p>
 <pre>$skills = 'D:\CFD\project\.agents\skills'
-python -B .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.4.0.zip --skills-dir $skills
+python -B .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.5.0.zip --skills-dir $skills
 if ($LASTEXITCODE) { throw '请检查安装目标和校验结果' }
 $homeCFD = Join-Path $skills 'fluent-auto-cfd'
 python -m pip install -r "$homeCFD\requirements-case.txt"
@@ -147,7 +147,7 @@ python -B "$homeCFD\scripts\auto_cfd.py" case --help</pre>
 <p>可直接用 Python 调用，也可在项目新会话中使用 <code>$fluent-auto-cfd</code>。网格路径与扩展后处理分别参阅 <code>references\execution.md</code> 和 <code>references\analysis.md</code>。</p></details>
 <details><summary>开发者恢复完整本地 Git 分支</summary>
 <p>在含交付的 <code>.bundle</code> 文件的目录运行。无需远程仓库或 GitHub 登录。</p>
-<pre>git clone --single-branch -b feature/skill-core .\fluent-auto-cfd-0.4.0.bundle .\workflow-source</pre></details>
+<pre>git clone --single-branch -b feature/skill-core .\fluent-auto-cfd-0.5.0.bundle .\workflow-source</pre></details>
 </section>
 <footer>更多选项见 AutoCFD\README.md 或任一命令后的 --help。全部操作由你在本机执行。</footer>
 </main>

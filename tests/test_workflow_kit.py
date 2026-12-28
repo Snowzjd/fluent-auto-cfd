@@ -15,7 +15,7 @@ def _console(path, additions=None):
         "AutoCFD/README.md": (kit.ROOT / "CASE_PORTABLE.md").read_bytes(),
         "AutoCFD/LICENSE.txt": b"test notice",
         "AutoCFD/NOTICE.txt": b"test notice",
-        "AutoCFD/THIRD-PARTY.txt": f"Fluent Auto CFD | Existing Case CLI {kit.VERSION}\n".encode(),
+        "AutoCFD/THIRD-PARTY.txt": f"Fluent Auto CFD | Existing Case CLI {kit.VERSION}\n{kit.build_skill.scripts_identity(kit.ROOT)}\n".encode(),
         "AutoCFD/licenses/python.txt": b"python",
         "AutoCFD/_internal/runtime.dll": b"runtime",
         "AutoCFD/_internal/matplotlib/mpl-data/sample_data/eeg.dat": b"omit",
@@ -43,23 +43,41 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
         entries = {
             kit.PREFIX + rel: digest
             for digest, rel in (
-                line.split("  ", 1) for line in z.read(manifest).decode("utf-8").splitlines()
+                line.split("  ", 1)
+                for line in z.read(manifest).decode("utf-8").splitlines()
             )
         }
         assert sorted(entries) == sorted(set(z.namelist()) - {manifest})
         for name, digest in entries.items():
             assert hashlib.sha256(z.read(name)).hexdigest() == digest
             assert not name.endswith(".dat")
-        assert z.read(kit.PREFIX + kit.GUIDE) == (kit.ROOT / "WORKFLOW.html").read_bytes()
+        assert (
+            z.read(kit.PREFIX + kit.GUIDE) == (kit.ROOT / "WORKFLOW.html").read_bytes()
+        )
         assert (
             z.read(kit.PREFIX + "Skill/build_skill.py")
             == (kit.ROOT / "tools/build_skill.py").read_bytes()
         )
         skill = kit.PREFIX + f"Skill/fluent-auto-cfd-{kit.VERSION}.zip"
-        assert z.read(skill + ".sha256").startswith(hashlib.sha256(z.read(skill)).hexdigest().encode())
+        assert z.read(skill + ".sha256").startswith(
+            hashlib.sha256(z.read(skill)).hexdigest().encode()
+        )
         with zipfile.ZipFile(io.BytesIO(z.read(skill))) as payload:
-            for module in ("history", "workbook"):
-                assert f"fluent-auto-cfd/scripts/fluent_cfd/casework/{module}.py" in payload.namelist()
+            for module in (
+                "history",
+                "workbook",
+                "review",
+                "watch",
+                "slices",
+                "profiles",
+                "frames",
+                "catalog",
+                "time_stats",
+            ):
+                assert (
+                    f"fluent-auto-cfd/scripts/fluent_cfd/casework/{module}.py"
+                    in payload.namelist()
+                )
 
 
 @pytest.mark.parametrize(
@@ -71,6 +89,10 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
         ("AutoCFD/README.md", b"stale"),
         ("AutoCFD/fluent-auto-cfd/references/observations.md", b"stale"),
         ("AutoCFD/THIRD-PARTY.txt", b"previous"),
+        (
+            "AutoCFD/THIRD-PARTY.txt",
+            f"Fluent Auto CFD | Existing Case CLI {kit.VERSION}\nWorkflow inputs SHA-256 stale".encode(),
+        ),
         ("AutoCFD/LICENSE.txt", None),
         ("AutoCFD/_internal/Runtime.DLL", b"conflict"),
         ("AutoCFD/user.dat", b"outside"),

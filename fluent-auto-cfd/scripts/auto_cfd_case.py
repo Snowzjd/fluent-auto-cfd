@@ -5,12 +5,20 @@ from __future__ import annotations
 import argparse
 import multiprocessing
 import os
+import sys
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from auto_cfd import dispatch
-from fluent_cfd.casework import commands
+if (
+    __name__ == "__main__"
+    and getattr(sys.flags, "safe_path", False)
+    and not getattr(sys, "frozen", False)
+):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-VERSION = "0.4.0"
+from auto_cfd import dispatch
+from fluent_cfd import __version__ as VERSION
+from fluent_cfd.casework import commands
 
 
 def parser():
@@ -29,7 +37,11 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
-    if getattr(args, "plots", False):
+    if (
+        getattr(args, "plots", False)
+        or getattr(args, "regenerate_plots", False)
+        or (getattr(args, "case_action", None) == "review" and args.verify is not None)
+    ):
         # Keep the executable directory read-only and isolate the plot cache per process.
         with TemporaryDirectory(
             prefix="autocfd-plot-", ignore_cleanup_errors=True
