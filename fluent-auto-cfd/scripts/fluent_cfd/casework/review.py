@@ -46,6 +46,7 @@ class Selection(Strict):
     saved_only: bool = False
     directions: bool = False
     track_faces: bool = False
+    full_workbook: bool = False
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -86,6 +87,8 @@ class Selection(Strict):
     def recorded(self):
         # Keep earlier receipts reproducible when optional tracking was not requested.
         record = self.model_dump()
+        if not self.full_workbook:
+            del record["full_workbook"]
         if not self.directions:
             del record["directions"], record["track_faces"]
         return record
@@ -191,7 +194,8 @@ def _html(meta):
             "workbook/monitors.xlsx",
             "Excel 监测表",
             f"每 {stride} 采样，保留末点。共 {m['workbook_samples']:,} 条。"
-            + ("统计页采用抽样前的监测记录。" if opts["statistics"] else ""),
+            + ("统计页采用抽样前的监测记录。" if opts["statistics"] else "")
+            + ("扩展表含" + "、".join(m["additional_sheets"]) + "。" if opts.get("full_workbook") else ""),
         ),
     ]
     if opts["zone"]:
@@ -277,16 +281,6 @@ def _products(checked, root, opts, verifying, replot):
             "output": None if verifying else root / component,
         }
 
-    book = workbook.run(
-        checked,
-        SimpleNamespace(
-            **common,
-            **io("workbook"),
-            workbook_sha256=None,
-            every=opts.every,
-            every_seconds=opts.every_seconds,
-        ),
-    )
     hist = None
     if opts.zone:
         args = SimpleNamespace(
@@ -327,7 +321,25 @@ def _products(checked, root, opts, verifying, replot):
     if canonical({k: saved.get(k) for k in expected}) != canonical(expected):
         raise ValueError("Report and review selections differ")
     a = read_json(bound(folder, "analysis.json"))
+    supplement = None
+    if opts.full_workbook:
+        from .review_tables import ReviewTables
+
+        supplement = ReviewTables(root, opts, saved, "phase_audit" in a, hist)
+    book = workbook.run(
+        checked,
+        SimpleNamespace(
+            **common,
+            **io("workbook"),
+            workbook_sha256=None,
+            every=opts.every,
+            every_seconds=opts.every_seconds,
+        ),
+        supplement=supplement,
+    )
     summary = _overview(checked, a, book, hist)
+    if supplement:
+        summary["additional_sheets"] = list(dict.fromkeys(row["sheet"] for row in book["review_tables"]))
     status = summary["case_status"]
     if summary["history_missing"] or summary["plot_warnings"]:
         status = "review_required"

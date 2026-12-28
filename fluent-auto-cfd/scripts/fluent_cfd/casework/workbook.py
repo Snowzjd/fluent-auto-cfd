@@ -379,6 +379,31 @@ def _tables(checked, every, meta):
             )
     if receipt.get("experimental"):
         summary.append(["版本提示", "试验模式。请在目标 Fluent 版本独立核对。"])
+    if "review_tables" in meta:
+        additional = list(dict.fromkeys(data["sheet"] for data in meta["review_tables"]))
+        summary.extend(
+            [
+                ["扩展工作表", "、".join(additional)],
+                [
+                    "取样区别",
+                    "监测、面区和残差页按指定间隔取样。扩展页按各自来源保留检查点、设置记录和复核结果。",
+                ],
+                ["扩展复核", "请用 case review --verify 同时复核原归档、报表来源和整个工作簿。"],
+            ]
+        )
+        if "分向流量" in additional:
+            summary.append(
+                [
+                    "分向流量",
+                    "正负向分别列流量大小，外边界净流入为正。内部面沿用文件方向。流量占比按双向绝对值之和计算。",
+                ]
+            )
+        if "逐面流向" in additional:
+            summary.append(
+                ["逐面流向", "频率以全部保存点个数为分母。零值中断相邻异号计数，无法由此确定持续时间。"]
+            )
+        if "端口流向" in additional:
+            summary.append(["端口方向", "端口复核表的净流出向外为正。与分向流量页的净流入符号相反。"])
     summary.append(["归档清单 SHA-256", receipt["manifest_sha256"]])
     yield "说明", ["项目", "内容"], iter(summary)
 
@@ -437,7 +462,7 @@ def _tables(checked, every, meta):
         yield "统计", headers, _stats_rows(stats, records, info, fields, residuals, names)
 
 
-def _render(checked, every, path, *, seconds=None, statistics=None):
+def _render(checked, every, path, *, seconds=None, statistics=None, supplement=None):
     if type(every) is not int or every < 1:
         raise ValueError("--every must be a positive integer")
     receipt = checked["receipt"]
@@ -461,8 +486,12 @@ def _render(checked, every, path, *, seconds=None, statistics=None):
         "rows": sheets,
         **({"statistics": dict(statistics)} if statistics else {}),
     }
+    tables = _tables(checked, every, meta)
+    if supplement is not None:
+        meta["review_tables"] = supplement.metadata()
+        tables = chain(tables, supplement.sheets())
     with ZipFile(path, "x") as archive:
-        for base, headers, stream in _tables(checked, every, meta):
+        for base, headers, stream in tables:
             page = 0
             while (first := next(stream, None)) is not None:
                 page += 1
@@ -475,7 +504,7 @@ def _render(checked, every, path, *, seconds=None, statistics=None):
     return meta
 
 
-def run(checked, args):
+def run(checked, args, *, supplement=None):
     from . import time_stats
 
     stats = time_stats.request(args)
@@ -489,10 +518,19 @@ def run(checked, args):
         manifest = bound(root, RECEIPT)
         digest = signature(manifest, args.workbook_sha256)
         original = read_json(manifest, limit=1024**2)
+        if "review_tables" in original and supplement is None:
+            raise ValueError(
+                "This extended workbook is verified with case review --verify on the complete review folder"
+            )
         signature(bound(root, FILE), original["xlsx_sha256"])
         with TemporaryDirectory(prefix="cfd-sheet-") as tmp:
             meta = _render(
-                checked, args.every, Path(tmp) / FILE, seconds=args.every_seconds, statistics=stats
+                checked,
+                args.every,
+                Path(tmp) / FILE,
+                seconds=args.every_seconds,
+                statistics=stats,
+                supplement=supplement,
             )
         if canonical(original) != canonical(meta):
             raise ValueError(
@@ -506,7 +544,12 @@ def run(checked, args):
             with TemporaryDirectory(prefix=".export-", dir=root) as tmp:
                 stage = Path(tmp)
                 meta = _render(
-                    checked, args.every, stage / FILE, seconds=args.every_seconds, statistics=stats
+                    checked,
+                    args.every,
+                    stage / FILE,
+                    seconds=args.every_seconds,
+                    statistics=stats,
+                    supplement=supplement,
                 )
                 document(stage / RECEIPT, meta)
                 for key in (FILE, RECEIPT):

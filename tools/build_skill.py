@@ -106,6 +106,7 @@ REQUIRED = (
         "scripts/fluent_cfd/casework/frames.py",
         "scripts/fluent_cfd/casework/profiles.py",
         "scripts/fluent_cfd/casework/review.py",
+        "scripts/fluent_cfd/casework/review_tables.py",
         "scripts/fluent_cfd/casework/section.py",
         "scripts/fluent_cfd/casework/slices.py",
         "scripts/fluent_cfd/casework/telemetry.py",

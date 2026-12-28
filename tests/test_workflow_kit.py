@@ -75,6 +75,7 @@ def test_joint_release_inventory_is_versioned_repeatable_and_self_contained(tmp_
                 "slices",
                 "section_view",
                 "table_view",
+                "review_tables",
                 "viewer_payload",
                 "profiles",
                 "frames",

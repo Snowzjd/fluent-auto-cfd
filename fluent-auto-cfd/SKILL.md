@@ -20,7 +20,7 @@ description: 从 Ansys Fluent 的日志、监测 CSV、已有 Case/Data、成组
 | 比较两个已保存的场 | 在 `case slice` 或 `case cells` 后加 `--reference 参考Case 参考Data`，按同一模型、同一原始单元号做当前值减参考值。截面加 `--viewer` 交互对照 |
 | 回流随时间或迭代是否持续 | `case history --zone <面区> --field mass_flow --directions` 对照分向流量。要追踪相同面号用 `--track-faces --plots`。保存点频率不能代表持续时间 |
 | 一组保存点，或来自受管归档 | 先 `case catalog <目录>`。成对文件用 `--series-dir`、多次 `--pair` 或直接给归档。面区趋势用 `case history`，同色标截面对照用 `case frames` |
-| 归档含 `case-manifest.json` | 校验用 `case verify`，汇总用 `case review <归档> --statistics --output <新目录>`。只要 Excel 用 `case workbook`。两份瞬态归档用 `case step-compare` |
+| 归档含 `case-manifest.json` | 校验用 `case verify`，汇总用 `case review <归档> --statistics --output <新目录>`。要在同一 Excel 汇总检查点和复核表，加 `--full-workbook`。只要监测 Excel 用 `case workbook`。两份瞬态归档用 `case step-compare` |
 | 准备求解已有 Case | [已有 Case 手册](references/existing-case.md)。`case inspect` 确认文件，`case preflight` 查阻断项。`case plan --dry-run --show-journal` 核对首段与预算，获准计算后用原参数加 `--plan-sha256` 执行 `case solve` |
 | 正在计算或已暂停 | `case status <作业> --watch --dashboard <目录>` 只读监测。更改瞬态目标先暂停，核实保存后用 `case resume <暂停归档> --dry-run` 检查下一段 |
 | 网格和工况配置，或 `run-manifest.json` | [网格配置与执行](references/execution.md)、[配置式分析与复核](references/analysis.md)。工况研究、失败诊断和预测复核见[批量与分析](references/batch.md) |

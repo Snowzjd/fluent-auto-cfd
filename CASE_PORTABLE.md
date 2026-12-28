@@ -60,6 +60,8 @@ $plan.journal_text
 
 ## 离线查看保存结果
 
+`case review` 加 `--full-workbook` 可在同一 Excel 里保留检查点、求解设置、场值范围和可用的面区及相变复核表。请保留完整目录，用 `case review --verify` 复核。
+
 ```powershell
 $run = 'D:\CFD\run01'
 & $cli case verify $run

@@ -554,6 +554,11 @@ def register(actions):
     review.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
     review.add_argument("--fraction", type=float, default=0.503)
     review.add_argument("--cell-csv", action="store_true")
+    review.add_argument(
+        "--full-workbook",
+        action="store_true",
+        help="add checkpoint, solver settings, field range and available phase and face tables to monitors.xlsx",
+    )
     step = subs.add_parser(
         "step-compare", help="replay and compare two transient Case archives at a common physical time"
     )

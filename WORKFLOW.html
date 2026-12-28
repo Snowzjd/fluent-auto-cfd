@@ -158,7 +158,7 @@ if (!$LASTEXITCODE) { &amp; $cli case verify $child --parent $run }</pre>
 <h2><b>05</b>在同一目录查看报告和 Excel</h2>
 <p>已有 <code>case-manifest.json</code> 时从这里开始。按实际情况把 <code>run01</code> 换成原归档或续算归档。首次导出汇总，第二次可单独复核。</p>
 <pre>$run = "$root\run01"
-$result = &amp; $cli case review $run --statistics --every 5 --output "$root\review01" | ConvertFrom-Json
+$result = &amp; $cli case review $run --statistics --full-workbook --every 5 --output "$root\review01" | ConvertFrom-Json
 if ($LASTEXITCODE -or !$result.review_sha256) { throw '请核对归档和导出目录' }
 $result.status
 $result.index</pre>
@@ -167,6 +167,9 @@ $result.index</pre>
 <tr><th>原始监测表</th><td><code>report\monitors.csv</code>、<code>report\residuals.csv</code> 和 <code>report\zone-fluxes.csv</code>。可用 <code>case plot</code> 重新绘图。</td></tr>
 <tr><th>指定面的趋势</th><td>导出时追加实际存在的 <code>--zone outlet --field temperature --source c0 --metric mass</code>。示例按质量流率绝对值加权相邻单元温度。结果在 <code>history\index.html</code>。</td></tr></table>
 <div class="alert"><b>保留 review_required 的具体原因。</b> 记录可以重放，还需结合守恒、物理量、步长敏感性和独立复开判断。</div>
+<details><summary>一个 Excel 如何包含更多分析结果</summary>
+<p>上例的 <code>--full-workbook</code> 在 <code>workbook\monitors.xlsx</code> 里增加检查点、求解参数、场值范围。原归档有传质和端口复核时也写入相应页。指定面区、分向流量和逐面跟踪时，同一文件中再增加对应工作表。</p>
+<p>采样间隔用于监测、残差和面区表。扩展页保留原始的保存点、尝试或复开记录。看表头的流向约定。完整复核请使用下方 <code>case review --verify</code> 并保留整个报告目录。</p></details>
 <details><summary>复核先前保存的结果</summary>
 <pre>&amp; $cli case review $run --verify "$root\review01" --review-sha256 $result.review_sha256 --manifest-sha256 $result.manifest_sha256</pre>
 <p>保留首次可信导出的两个摘要。相同绘图环境可追加 <code>--regenerate-plots</code> 对照图片。没有可信摘要时只能核验自洽性。<code>--strict</code> 遇到暂停、需复核或缺测时返回非零。</p></details>
@@ -244,6 +247,7 @@ $result.index</pre>
 <label data-on="plane">逐多边形明细<select id="sectionCsv"><option value="no">只导出汇总</option><option value="yes">导出 CSV（文件可能很大）</option></select></label>
 <label data-on="slice">沿线剖面（可留空）<input id="profile" placeholder="例如 x=auto 或 z=0.001" spellcheck="false"></label>
 <label data-on="frames">每隔多少个保存帧取样<input id="frameStep" inputmode="numeric" value="1"></label>
+<label data-on="review">Excel 内容<select id="bookKind"><option value="full">监测表与扩展分析页</option><option value="base">监测表与统计</option></select></label>
 <label data-on="review">Excel 间隔（实际步或迭代）<input id="bookStep" inputmode="numeric" value="1"></label>
 <label data-on="render">图片格式<select id="fmt"><option value="png">PNG</option><option value="pdf">PNG + PDF</option><option value="svg">PNG + SVG</option><option value="both">PNG + PDF + SVG</option></select></label>
 <label data-on="render">分辨率（dpi）<select id="density"><option>160</option><option>300</option><option>450</option></select></label>
@@ -417,7 +421,10 @@ function recipe(){
       if(val("directions")==="rates")args.push("--directions");
       if(val("directions")==="faces")args.push("--track-faces");
     }
-    if(is("review")) args.push("--every",positive("bookStep"),"--statistics");
+    if(is("review")){
+      args.push("--every",positive("bookStep"),"--statistics");
+      if(val("bookKind")==="full")args.push("--full-workbook");
+    }
     if(selected.has("field")) args.push("--field",arg("quantity"),"--phase",arg("phase"));
     if(selected.has("reference"))args.push("--reference",arg("refCase"),arg("refData"));
     const extra=selected.has("spatial")&&val("moreFields");

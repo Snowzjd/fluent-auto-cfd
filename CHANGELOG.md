@@ -5,6 +5,7 @@
 - Inspect section polygons in a local interactive page. Pick a cell, compare saved values on shared color scales and zoom at true aspect ratio. Inspect plot extrema and row numbers in the original data table. Check all viewer templates in the release kit.
 - Plot long monitor tables by zone or operating point. Keep independent sampling times, gaps, per-group statistics and original row numbers.
 - Separate directional mass rates and area fractions at each saved field. Track sign changes by native face ID and map sample frequencies without assuming continuous backflow.
+- Include verified checkpoints, controls, field ranges, available phase checks, selected surface histories and face directions in one optional extended Excel workbook.
 - Extend the Chinese command builder with whole-zone statistics, paired-field changes, custom color limits and detailed export controls.
 
 # Fluent Auto CFD v0.5.0

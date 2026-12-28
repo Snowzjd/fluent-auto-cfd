@@ -137,11 +137,11 @@ $series = @('--series-dir', "$r\saves", '--data-pattern', 'run*.dat.h5')
 ## 归档、格式与核验
 
 ```powershell
-& $py -B $cli case review $run --every 5 --statistics --format pdf --output "$r\review01"
+& $py -B $cli case review $run --every 5 --statistics --full-workbook --format pdf --output "$r\review01"
 & $py -B $cli case review $run --verify "$r\review01" --regenerate-plots
 ```
 
-`review` 只重放一次。首页链接 `report/index.html`、`workbook/monitors.xlsx`。追加 `--zone` 和 `--field` 可同时生成保存点历史，支持 `--directions` 和 `--track-faces`。用 `--every-seconds` 代替 `--every` 可按实际流动时间抽取监测表。更多见[离线查询与排错](observations.md)。
+`review` 只重放一次。`--full-workbook` 将检查点、求解参数、场值范围以及本次已有的传质、端口、面区历史、逐面方向等表加入同一工作簿。监测采样间隔不裁剪这些扩展表。扩展簿用 `case review --verify` 连同报告和来源核对。首页链接 `report/index.html`、`workbook/monitors.xlsx`。追加 `--zone` 和 `--field` 可同时生成保存点历史，支持 `--directions` 和 `--track-faces`。用 `--every-seconds` 代替 `--every` 可按实际流动时间抽取监测表。更多见[离线查询与排错](observations.md)。
 
 默认 PNG 160 dpi，按需加 `--dpi 300 --format svg --format pdf`。`history`、`report`、`log` 加 `--plots` 才输出独立图片。分辨率范围 96 至 600，过大画布应降低 DPI。大网格矢量文件中密集填色层可栅格化，保留矢量标注。先以默认设置核对范围、相域和单位，再导出高精度版本。
 
