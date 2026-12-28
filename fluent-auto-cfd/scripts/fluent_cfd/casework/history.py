@@ -430,6 +430,20 @@ def _collect(args, stage, checked=None):
             "Input agreement does not prove common restart lineage, convergence or physical accuracy.",
         ],
     }
+    from . import time_stats
+
+    if opts := time_stats.request(args):
+        stats = time_stats.Statistics(chart_axis, [f[chart_axis] for f in observed], opts)
+        identifiers = ("zone_id", "zone", "field", "unit", "metric", "phase", "source")
+        for item, values in zip(columns, points, strict=True):
+            item["statistics"] = stats.row(values)
+        meta["statistics"] = stats.metadata()
+        time_stats.export(
+            stage,
+            stats,
+            identifiers,
+            ((tuple(item[k] for k in identifiers), item["statistics"]) for item in columns),
+        )
     if publication:
         meta["figure_export"] = publication
         with export_options(**publication):
@@ -546,6 +560,10 @@ td,th{padding:5px;white-space:nowrap;border-bottom:1px solid #dde8ec}th{backgrou
         out.write(
             f'<p>输入状态 <b>{escape(source["status"])}</b>　<a href="history.csv">逐帧数据</a>　<a href="history.json">输入与校验清单</a></p>'
         )
+        if "statistics" in meta:
+            from . import time_stats
+
+            out.write(time_stats.caption(meta["statistics"]))
         if source["status"] == "review_required":
             out.write(f'<p class="warn">原归档仍需复核。{escape(str(source["review"]))}</p>')
         if meta["source_restrictions"]:
@@ -582,6 +600,8 @@ td,th{padding:5px;white-space:nowrap;border-bottom:1px solid #dde8ec}th{backgrou
             out.write(f"<article><h2>{name} · {title}{suffix}</h2>")
             out.write(f"<p>{label}　{escape(info['phase'])} · {where} · {field}</p>")
             out.write(f"<b>首值 {_num(info['first'])}　末值 {_num(info['last'])}</b>")
+            if "statistics" in info:
+                out.write(time_stats.summary(info["statistics"], info["unit"]))
             out.write(_graph(ticks, values, info["unit"]))
             out.write(
                 f"<small>{axis}　·　面区 {info['zone_id']}　·　{info['faces']} 个面　·　缺失 {info['missing']} 个保存点</small>"
@@ -633,6 +653,7 @@ def run(args, *, checked=None):
         "series": len(meta["series"]),
         "axis": meta["axis"],
         "missing_values": meta["missing_values"],
+        **({"statistics": meta["statistics"]} if "statistics" in meta else {}),
         "history_sha256": digest,
         **({"images": meta["images"]} if "images" in meta else {}),
         "output": str(root),

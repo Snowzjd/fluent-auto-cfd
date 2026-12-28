@@ -107,6 +107,10 @@ def _sheet(archive, num, title, headers, rows, overview):
             for label in headers
         ]
     )
+    pane = '<pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/>'
+    if headers[:2] == ["物理量", "位置"]:
+        widths[:2] = [32, 34]
+        pane = '<pane xSplit="2" ySplit="2" topLeftCell="C3" activePane="bottomRight" state="frozen"/>'
     with _member(archive, f"xl/worksheets/sheet{num}.xml") as raw:
 
         def emit(s):
@@ -114,7 +118,7 @@ def _sheet(archive, num, title, headers, rows, overview):
 
         emit(
             f'<worksheet xmlns="{_MAIN}"><sheetViews><sheetView showGridLines="0" workbookViewId="0">'
-            '<pane ySplit="2" topLeftCell="A3" activePane="bottomLeft" state="frozen"/>'
+            f"{pane}"
             '</sheetView></sheetViews><sheetFormatPr defaultRowHeight="19"/><cols>'
         )
         for k, w in enumerate(widths, 1):
@@ -241,6 +245,43 @@ _ZONE_FIELDS = {
 }
 
 
+def _stats_rows(stats, records, info, fields, residuals, names):
+    """Reduce one quantity at a time, before the requested display stride."""
+    import numpy as np
+
+    from .time_stats import FIELDS
+
+    def row(name, location, values):
+        data = np.fromiter(values, dtype=float, count=len(records))
+        result = stats.row(data)
+        return [name, location, *(result[k] for k in FIELDS)]
+
+    if stats.transient:
+        yield row("实际步长 (s)", "监测", (r["dt"] for r in records))
+    yield row("最大残差目标比", "监测", (r["residual_max_ratio"] for r in records))
+    yield row("净质量流入 (kg/s)", "全部边界", (r["mass_kg_s"]["Net"] for r in records))
+    if "heat_w" in names:
+        yield row("净热流量 (W)", "全部边界", (r.get("heat_w", {}).get("Net") for r in records))
+    if "pressure_pa" in names and any(pressure_drop(r, info) is not None for r in records):
+        yield row("入口减出口静压 (Pa)", "监测", (pressure_drop(r, info) for r in records))
+    if "vapor_kg_s" in names:
+        yield row("出口净质量含汽率", "监测", (net_quality(r, info) for r in records))
+    if any(r.get("courant_max") is not None for r in records):
+        yield row("最大 Courant 数", "监测", (r.get("courant_max") for r in records))
+    for key in residuals:
+        yield row(key, "残差", (r["residuals"].get(key) for r in records))
+    for key in fields:
+        available = set()
+        for r in records:
+            available.update(r.get(key, {}))
+        for zone in info["zones"]:
+            name = zone["name"]
+            if name in available:
+                yield row(
+                    _ZONE_FIELDS[key], f"{zone['id']} · {name}", (r.get(key, {}).get(name) for r in records)
+                )
+
+
 def _tables(checked, every, meta):
     transient = meta["mode"] == "transient"
     parts, receipt = checked["parts"], checked["receipt"]
@@ -312,6 +353,30 @@ def _tables(checked, every, meta):
                 "出口汽相净流出与总净流出之比。存在相净回流或分母无效时留空。局部回流请逐面复核。",
             ]
         )
+    if "statistics" in meta:
+        from . import time_stats
+
+        records = [r for p in parts for r in p["records"]]
+        xkey = "time_s" if transient else "iteration"
+        stats = time_stats.Statistics(xkey, [r[xkey] for r in records], meta["statistics"])
+        meta["statistics"].update(stats.metadata())
+        range_label = "时间 (s)" if transient else "迭代号"
+        start = stats.x[0].item()
+        end = stats.x[-1].item()
+        summary.append(
+            [
+                "统计页",
+                f"使用抽样前的 {len(stats.x)} 个监测点。{range_label}从 {start:.12g} 至 {end:.12g}。极值位置和首末观测列按{range_label}记录。",
+            ]
+        )
+        if transient:
+            summary.append(["时间加权", time_stats.DETAILS])
+            summary.append(
+                [
+                    "时间覆盖率",
+                    f"有效积分时长占所选窗口 {stats.start:.12g} 至 {stats.end:.12g} s 的比例。孤立读数只计入算术平均。",
+                ]
+            )
     if receipt.get("experimental"):
         summary.append(["版本提示", "试验模式。请在目标 Fluent 版本独立核对。"])
     summary.append(["归档清单 SHA-256", receipt["manifest_sha256"]])
@@ -367,8 +432,12 @@ def _tables(checked, every, meta):
         ([*stamps(r), *(r["residuals"].get(k) for k in residuals)] for r in samples()),
     )
 
+    if "statistics" in meta:
+        headers = ["物理量", "位置", *time_stats.FIELDS.values()]
+        yield "统计", headers, _stats_rows(stats, records, info, fields, residuals, names)
 
-def _render(checked, every, path, *, seconds=None):
+
+def _render(checked, every, path, *, seconds=None, statistics=None):
     if type(every) is not int or every < 1:
         raise ValueError("--every must be a positive integer")
     receipt = checked["receipt"]
@@ -390,6 +459,7 @@ def _render(checked, every, path, *, seconds=None):
         "axis": "time_s" if seconds is not None else "step" if mode == "transient" else "iteration",
         **({"every_seconds": seconds} if seconds is not None else {}),
         "rows": sheets,
+        **({"statistics": dict(statistics)} if statistics else {}),
     }
     with ZipFile(path, "x") as archive:
         for base, headers, stream in _tables(checked, every, meta):
@@ -406,6 +476,9 @@ def _render(checked, every, path, *, seconds=None):
 
 
 def run(checked, args):
+    from . import time_stats
+
+    stats = time_stats.request(args)
     checking = args.verify is not None
     if args.workbook_sha256 and not checking:
         raise ValueError("--workbook-sha256 requires --verify")
@@ -418,9 +491,13 @@ def run(checked, args):
         original = read_json(manifest, limit=1024**2)
         signature(bound(root, FILE), original["xlsx_sha256"])
         with TemporaryDirectory(prefix="cfd-sheet-") as tmp:
-            meta = _render(checked, args.every, Path(tmp) / FILE, seconds=args.every_seconds)
+            meta = _render(
+                checked, args.every, Path(tmp) / FILE, seconds=args.every_seconds, statistics=stats
+            )
         if canonical(original) != canonical(meta):
-            raise ValueError("Workbook cannot be reproduced with this archive and interval")
+            raise ValueError(
+                "Workbook cannot be reproduced with this archive, interval and statistics selection"
+            )
         signature(manifest, digest)
         signature(bound(root, FILE), meta["xlsx_sha256"])
     else:
@@ -428,7 +505,9 @@ def run(checked, args):
         try:
             with TemporaryDirectory(prefix=".export-", dir=root) as tmp:
                 stage = Path(tmp)
-                meta = _render(checked, args.every, stage / FILE, seconds=args.every_seconds)
+                meta = _render(
+                    checked, args.every, stage / FILE, seconds=args.every_seconds, statistics=stats
+                )
                 document(stage / RECEIPT, meta)
                 for key in (FILE, RECEIPT):
                     (stage / key).rename(root / key)

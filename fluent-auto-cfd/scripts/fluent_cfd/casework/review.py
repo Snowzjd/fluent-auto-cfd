@@ -34,6 +34,8 @@ class Selection(Strict):
     cell_csv: bool = False
     every: int = Field(ge=1, default=1)
     every_seconds: float | None = Field(gt=0, default=None)
+    statistics: bool = False
+    stats_window_s: list[float] | None = None
     zone: list[str] = Field(default_factory=list)
     field: list[str] = Field(default_factory=list)
     source: Literal["native", "c0", "c1"] = "native"
@@ -55,6 +57,9 @@ class Selection(Strict):
             raise ValueError("Choose one workbook interval")
         if not self.plots and (self.axis != "auto" or self.fraction != 0.503):
             raise ValueError("Section options require plots")
+        from . import time_stats
+
+        time_stats.request(self)
         settings(self.plots, self.dpi, self.formats)
         return self
 
@@ -63,6 +68,7 @@ class Selection(Strict):
         return self.model_copy(
             update={
                 "dpi": pub["dpi"] if pub else None,
+                "statistics": self.statistics or self.stats_window_s is not None,
                 "formats": pub["formats"] if pub else [],
                 "field": list(dict.fromkeys(self.field)),
                 "zone": list(dict.fromkeys(self.zone)),
@@ -169,7 +175,8 @@ def _html(meta):
         (
             "workbook/monitors.xlsx",
             "Excel 监测表",
-            f"每 {stride} 采样，保留末点。共 {m['workbook_samples']:,} 条。",
+            f"每 {stride} 采样，保留末点。共 {m['workbook_samples']:,} 条。"
+            + ("统计页采用抽样前的监测记录。" if opts["statistics"] else ""),
         ),
     ]
     if opts["zone"]:
@@ -196,6 +203,8 @@ def _html(meta):
         downloads.append(("report/cells.csv", "末次单元场值"))
     if opts["zone"]:
         downloads.append(("history/history.csv", "选定面区保存点"))
+        if opts["statistics"]:
+            downloads.append(("history/statistics.csv", "面区保存点统计"))
     if meta["phase_audit"]:
         downloads.extend(
             [("report/lee-sources.csv", "相间传质"), ("report/port-directions.csv", "端口流向")]
@@ -240,7 +249,9 @@ def _check_root(root, opts, *, complete):
 
 def _products(checked, root, opts, verifying, replot):
     source = checked["receipt"]["manifest_sha256"]
-    common = dict(manifest_sha256=source, strict=False)
+    common = dict(
+        manifest_sha256=source, strict=False, statistics=opts.statistics, stats_window_s=opts.stats_window_s
+    )
     fig = dict(plots=opts.plots, dpi=opts.dpi, formats=opts.formats)
 
     def io(component):

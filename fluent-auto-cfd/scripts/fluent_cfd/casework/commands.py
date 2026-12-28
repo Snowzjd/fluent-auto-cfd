@@ -87,7 +87,23 @@ def _numerics(cmd):
     cmd.add_argument("--stall-timeout", dest="stall_s", type=float, default=600)
 
 
+def _statistics(cmd):
+    cmd.add_argument(
+        "--statistics",
+        action="store_true",
+        help="summarize all measured values, with time weights for transient data",
+    )
+    cmd.add_argument(
+        "--stats-window-s",
+        nargs=2,
+        type=float,
+        metavar=("FROM", "TO"),
+        help="summarize observations within this time window in seconds, keeping all original rows",
+    )
+
+
 def _sample_args(cmd):
+    _statistics(cmd)
     stride = cmd.add_mutually_exclusive_group()
     stride.add_argument(
         "--every", type=int, default=1, help="physical steps or steady iterations per workbook sample"
@@ -111,6 +127,7 @@ def _figure_args(cmd):
 
 
 def _sequence_inputs(cmd):
+    _statistics(cmd)
     cmd.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
     cmd.add_argument(
         "--series-dir", type=Path, help="folder of paired CFF files. Sort by saved time or iteration"

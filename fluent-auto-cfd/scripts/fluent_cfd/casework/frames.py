@@ -315,6 +315,21 @@ def _build(stage, args, opts):
                 "Agreement of independent files does not establish restart lineage or engineering accuracy.",
             ],
         }
+        from . import time_stats
+
+        if request := time_stats.request(args):
+            stats = time_stats.Statistics(meta["axis"], [e[meta["axis"]] for e in entries], request)
+            rows = {
+                m: stats.row([e["summary"][m] for e in entries])
+                for m in ("area_weighted_mean", "min", "max")
+            }
+            meta["statistics"] = {**stats.metadata(), "values": rows}
+            time_stats.export(
+                stage,
+                stats,
+                ["field", "unit", "metric", "phase"],
+                (((key, section.unit(key), m, coverage["phase"]), r) for m, r in rows.items()),
+            )
         with export_options(**opts["figure_export"]):
             _render(stage, cache, meta, cut)
     for case in reused:
@@ -382,6 +397,7 @@ def run(args):
         "normal": meta["normal"],
         "position_m": meta["position_m"],
         "selected_frames": len(meta["frames"]),
+        **({"statistics": meta["statistics"]} if "statistics" in meta else {}),
         "available_frames": len(meta["inventory"]),
         "scale": meta["scale"],
         "output": str(root),
@@ -486,6 +502,14 @@ def _html(path, meta):
             emit(f"<p>统一色阶 {limits[0]:.8g} 至 {limits[1]:.8g} {unit}。表中数值保留原始范围。</p>")
         else:
             emit("<p>整体变化为零或仅达到浮点舍入量级，使用单色显示。</p>")
+        if "statistics" in meta:
+            from . import time_stats
+
+            emit(
+                "<p>以下统计只采用所选帧的截面面积加权平均。原生单元最小值、最大值的逐帧统计也收入表内。</p>"
+            )
+            emit(time_stats.caption(meta["statistics"]))
+            emit(time_stats.summary(meta["statistics"]["values"]["area_weighted_mean"], section.unit(key)))
         if meta["coverage"]["velocity_phase"]:
             emit(
                 f"<p>面内流线取自 {escape(meta['coverage']['velocity_label'])}。颜色始终表示{scalar}。</p>"
