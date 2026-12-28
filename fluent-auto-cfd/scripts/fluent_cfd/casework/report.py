@@ -399,6 +399,7 @@ def _html(root, checked, a, images, notes):
     if clock:
         origin = {
             "specified_duration": "指定的新增时长",
+            "specified_end_time": "指定的物理终点减去当前 Data 时间",
             "specified_steps": "指定的名义步数",
             "case_end_time": "Case 总时间减去当前 Data 时间",
             "case_total_steps": "Case 总步数减去当前 Data 步号",

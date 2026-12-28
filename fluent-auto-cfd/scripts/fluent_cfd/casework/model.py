@@ -34,6 +34,7 @@ class TimeResume(Strict):
     purpose: Literal["requested", "inherited", "trial", "limited"]
     origin: Literal[
         "specified_duration",
+        "specified_end_time",
         "specified_steps",
         "case_end_time",
         "case_total_steps",
@@ -55,6 +56,7 @@ class Request(Strict):
     steps: int | None = Field(None, ge=1, le=100_000)
     dt: float | None = Field(None, gt=0, le=1e9)
     duration_s: float | None = Field(None, gt=0, le=1e14)
+    end_time_s: float | None = Field(None, gt=0, le=1e14)
     min_dt: float | None = Field(None, gt=0, le=1e9)
     max_dt: float | None = Field(None, gt=0, le=1e9)
     max_steps: int = Field(800_000, ge=1, le=800_000)
@@ -89,7 +91,11 @@ class Request(Strict):
     experimental: bool = False
 
     def record(self):
-        excluded = {name for name in ("pseudo_resume", "time_resume", "auto_time") if not getattr(self, name)}
+        excluded = {
+            name
+            for name in ("pseudo_resume", "time_resume", "auto_time", "end_time_s")
+            if not getattr(self, name)
+        }
         return self.model_dump(exclude=excluded)
 
     @model_validator(mode="before")
@@ -117,6 +123,11 @@ class Request(Strict):
             for x in (self.steps, self.dt, self.inner, self.duration_s, self.min_dt, self.max_dt)
         ):
             raise ValueError("Choose steady iterations or transient controls")
+        if self.end_time_s is not None:
+            if self.mode == "steady" or self.iterations is not None or self.stop_on_target:
+                raise ValueError("--end-time requires a transient calculation")
+            if self.duration_s is not None or self.steps is not None:
+                raise ValueError("Choose only one of --duration, --steps and --end-time")
         if self.duration_s is not None and self.steps is not None:
             raise ValueError("Choose --duration or --steps, with optional --max-steps")
         if self.min_dt and self.max_dt and self.max_dt < self.min_dt:
@@ -151,7 +162,7 @@ def _duration(req, dt, *, start_s=0.0):
     if intervals <= 100001:
         nearest = int(intervals.to_integral_value())
         tolerance = 4 * math.ulp(req.duration_s)
-        if req.auto_time:
+        if req.auto_time or req.end_time_s is not None:
             # Data clocks accumulate round-off. For an inherited absolute
             # target, subtracting a stored 0.03200000000000003 from 0.048
             # must not manufacture an extra nearly-full tail session.
@@ -252,6 +263,17 @@ def resolve(req: Request, info: dict, *, has_data: bool, restart=None) -> dict:
         raise ValueError("A transient Case cannot be silently downgraded to steady")
     transient = mode == "transient"
     decision = None
+    absolute_start = None
+    if req.end_time_s is not None:
+        if not transient:
+            raise ValueError("--end-time requires a transient Case or explicit --mode transient")
+        if has_data != (restart is not None):
+            raise ValueError("--end-time requires the matched Data clock")
+        absolute_start = restart["time_s"] if restart else 0.0
+        duration = autotime.requested_interval(req.end_time_s, absolute_start)
+        # Only the resolved numerical copy holds both duration and endpoint.
+        # The saved Request retains exactly the user's choice.
+        req = req.model_copy(update={"duration_s": duration})
     if req.auto_time:
         if not transient:
             raise ValueError("Steady Case conversion needs --mode transient and either --duration or --dt")
@@ -271,7 +293,9 @@ def resolve(req: Request, info: dict, *, has_data: bool, restart=None) -> dict:
         inner = req.inner or min(max(info["inner"], 1), 10_000)
         total = req.steps or 10
         if req.duration_s:
-            total, dt, tail = _duration(req, dt, start_s=decision["from_time_s"] if decision else 0.0)
+            total, dt, tail = _duration(
+                req, dt, start_s=decision["from_time_s"] if decision else (absolute_start or 0.0)
+            )
         if total > req.max_steps:
             raise ValueError("Nominal steps exceed --max-steps")
         every = req.every or 1
@@ -317,6 +341,10 @@ def resolve(req: Request, info: dict, *, has_data: bool, restart=None) -> dict:
     if not transient and simple and info.get("pseudo_time", {}).get("active") and req.adaptive:
         raise ValueError("SIMPLE with active pseudo-time does not support automatic relaxation")
     extra = {}
+    if absolute_start is not None:
+        if min(dt, tail or dt) <= math.ulp(req.end_time_s):
+            raise ValueError("Requested time step is too small for the restart clock")
+        extra.update(start_time_s=absolute_start, end_time_s=req.end_time_s)
     if decision:
         extra["auto_time"] = autotime.finalize(decision, req, total, dt, tail if req.duration_s else 0.0)
     pseudo_scale = None
@@ -352,7 +380,8 @@ def target_ratio(req: Request, residuals: dict) -> float:
     if not residuals or not any(k.startswith("continuity") for k in residuals):
         raise ValueError("No continuity residual")
     return max(
-        v / (req.energy_limit if k.startswith("energy") else req.residual_limit) for k, v in residuals.items()
+        v / (req.energy_limit if k.startswith("energy") else req.residual_limit)
+        for k, v in residuals.items()
     )
 
 

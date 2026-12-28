@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from hashlib import sha256
 from pathlib import Path
 
 from ..environment import select_fluent
@@ -19,6 +20,7 @@ from .storage import (
     atomic,
     bound,
     fresh,
+    identity,
     read_json,
     signature,
     snapshot,
@@ -299,7 +301,9 @@ def _duration_check(plan, source, done, clock):
 
 def _steady_targets(req, last):
     return len(last["records"]) >= 3 and all(
-        r["residual_max_ratio"] <= 1 and r["net_fraction"] is not None and r["net_fraction"] <= req.mass_limit
+        r["residual_max_ratio"] <= 1
+        and r["net_fraction"] is not None
+        and r["net_fraction"] <= req.mass_limit
         for r in last["records"][-3:]
     )
 
@@ -361,7 +365,8 @@ def _local_restart(source, checkpoint: str):
     return {checkpoint[3:].replace(".cas.", f".{ext}."): f"restart.{ext}.h5" for ext in ("cas", "dat")}
 
 
-def prepare(case, output, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_data=None):
+def assess(case, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_data=None):
+    """Resolve input identity and numerical controls once, without staging or launching."""
     req = req or Request()
     source = caseio.inspect(
         case,
@@ -383,33 +388,85 @@ def prepare(case, output, *, data=None, req=None, udf_dir=None, sha256_case=None
     if set(udf) & source["files"].keys():
         raise ValueError("UDF and restart names collide")
     inputs = _inputs(case, data, source, udf_dir)
-    digests = {**source["files"], **udf}
+    bundle = {"schema": SCHEMA, "request": req.record(), "plan": plan, "source": source, "udf": udf}
+    bundle["clock_format"] = journal.CLOCK_FORMAT
+    return bundle, inputs
+
+
+def plan_digest(bundle, journal_sha256, expected=None):
+    digest = identity({"schema": "case-plan/v1", "bundle": bundle, "journal_sha256": journal_sha256})
+    if expected is not None and (
+        not isinstance(expected, str)
+        or not re.fullmatch(r"[a-fA-F0-9]{64}", expected)
+        or digest != expected.lower()
+    ):
+        raise ValueError(
+            "Reviewed plan SHA-256 mismatch. Recheck the Case, Data, UDF and numerical controls"
+        )
+    return digest
+
+
+def first_journal(bundle, *, expected=None):
+    """Return a path-independent fingerprint for the reviewed inputs, settings and first journal."""
+    source, plan = bundle["source"], bundle["plan"]
+    control = Control(**plan["initial_control"])
+    effective, control, count = model.segment(Request(**bundle["request"]), plan, control, 0, 0)
+    text = journal.solve(source["case"], effective, control, source=_initial_source(source), count=count)
+    digest = sha256(text.encode("ascii")).hexdigest()
+    plan_id = plan_digest(bundle, digest, expected)
+    return text, {
+        "plan_sha256": plan_id,
+        "journal_sha256": digest,
+        "journal_lines": text.count("\n"),
+        "first_segment": {
+            "nominal_intervals": count,
+            "physical_steps": count * control.subdivisions if plan["mode"] == "transient" else None,
+            "dt_s": effective["dt"] / control.subdivisions if plan["mode"] == "transient" else None,
+        },
+    }
+
+
+def _stage(output, bundle, inputs):
+    digests = {**bundle["source"]["files"], **bundle["udf"]}
     root = fresh(output)
     staging = root / "input"
     staging.mkdir()
     for k, p in inputs.items():
         snapshot(p, staging / k, digests[k])
-    bundle = {"schema": SCHEMA, "request": req.record(), "plan": plan, "source": source, "udf": udf}
-    bundle["clock_format"] = journal.CLOCK_FORMAT
     document(root / "case-request.json", bundle)
-    return root, bundle, inputs
+    return root
 
 
-def preview(case, output, **kwargs):
-    root, bundle, _ = prepare(case, output, **kwargs)
-    info = bundle["source"]["case"]
-    plan = bundle["plan"]
-    control = Control(**plan["initial_control"])
-    folder = root / "preview"
-    folder.mkdir()
-    _copy_udf(bundle["udf"], root / "input", folder)
-    for ref, name in _local_restart(bundle["source"], _initial_source(bundle["source"])).items():
-        snapshot(root / ref, folder / name, signature(root / ref))
-    effective, control, count = model.segment(Request(**bundle["request"]), plan, control, 0, 0)
-    path = _write(
-        folder, journal.solve(info, effective, control, source=_initial_source(bundle["source"]), count=count)
-    )
-    return {"status": "prepared", "journal": str(path), "plan": plan, "launched": False}
+def prepare(case, output, *, plan_sha256=None, **kwargs):
+    bundle, inputs = assess(case, **kwargs)
+    if plan_sha256 is not None:
+        first_journal(bundle, expected=plan_sha256)
+    return _stage(output, bundle, inputs), bundle, inputs
+
+
+def preview(case, output=None, *, dry_run=False, show_journal=False, **kwargs):
+    if dry_run == (output is not None):
+        raise ValueError("Select either --dry-run or a new --output directory")
+    bundle, inputs = assess(case, **kwargs)
+    text, detail = first_journal(bundle)
+    path = None
+    if not dry_run:
+        root = _stage(output, bundle, inputs)
+        folder = root / "preview"
+        folder.mkdir()
+        _copy_udf(bundle["udf"], root / "input", folder)
+        for ref, name in _local_restart(bundle["source"], _initial_source(bundle["source"])).items():
+            snapshot(root / ref, folder / name, signature(root / ref))
+        path = str(_write(folder, text))
+    return {
+        "status": "previewed" if dry_run else "prepared",
+        "journal": path,
+        "plan": bundle["plan"],
+        "launched": False,
+        "inputs_copied": not dry_run,
+        **detail,
+        **({"journal_text": text} if show_journal else {}),
+    }
 
 
 def _poll_state(root, folder, state, *, force=False):
@@ -474,10 +531,18 @@ def run(
     sha256_data=None,
     exe=None,
     on_run=None,
+    plan_sha256=None,
 ):
     req = req or Request()
     root, bundle, inputs = prepare(
-        case, output, data=data, req=req, udf_dir=udf_dir, sha256_case=sha256_case, sha256_data=sha256_data
+        case,
+        output,
+        data=data,
+        req=req,
+        udf_dir=udf_dir,
+        sha256_case=sha256_case,
+        sha256_data=sha256_data,
+        plan_sha256=plan_sha256,
     )
     if on_run:
         on_run(root)
@@ -555,7 +620,9 @@ def run(
         while done < plan["total"]:
             effective, control, count = model.segment(req, plan, control, done, used)
             if plan["mode"] == "transient":
-                state.update(effective_dt_s=effective["dt"] / control.subdivisions, inner_limit=control.inner)
+                state.update(
+                    effective_dt_s=effective["dt"] / control.subdivisions, inner_limit=control.inner
+                )
             elif control.pseudo_scale is not None:
                 state.update(pseudo_scale=control.pseudo_scale)
             name = f"part-{len(attempts) + 1:04d}"
@@ -663,6 +730,7 @@ def run(
             "checkpoint": last_folder.name,
             **metrics,
             "manifest_sha256": signature(root / "case-manifest.json"),
+            **({"plan_sha256": plan_sha256.lower()} if plan_sha256 is not None else {}),
         }
         if plan["mode"] == "transient":
             result.update(target_time_s=state["target_time_s"], physical_steps=used)

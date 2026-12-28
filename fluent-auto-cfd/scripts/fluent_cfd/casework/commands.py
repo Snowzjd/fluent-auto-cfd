@@ -32,6 +32,12 @@ def _numerics(cmd):
     cmd.add_argument(
         "--duration", type=float, dest="duration_s", help="target additional physical time in seconds"
     )
+    cmd.add_argument(
+        "--end-time",
+        type=float,
+        dest="end_time_s",
+        help="absolute target flow time in seconds, excluding restart time already elapsed",
+    )
     cmd.add_argument("--min-dt", type=float, help="minimum allowed step size in seconds")
     cmd.add_argument("--max-dt", type=float, help="maximum allowed step size in seconds")
     cmd.add_argument(
@@ -208,8 +214,24 @@ def register(actions):
             _numerics(cmd)
             if name == "preflight":
                 cmd.add_argument("--out-root", type=Path)
+            elif name == "plan":
+                target = cmd.add_mutually_exclusive_group(required=True)
+                target.add_argument(
+                    "--output", type=Path, help="new directory for inputs and first journal"
+                )
+                target.add_argument(
+                    "--dry-run",
+                    action="store_true",
+                    help="check the same inputs without copying or writing them",
+                )
+                cmd.add_argument(
+                    "--show-journal", action="store_true", help="include first journal text in the response"
+                )
             else:
                 cmd.add_argument("--output", type=Path, required=True)
+                cmd.add_argument(
+                    "--plan-sha256", help="require a previously reviewed plan digest before creating a run"
+                )
             if name in ("solve", "preflight"):
                 cmd.add_argument("--fluent-exe", dest="exe", type=Path)
     for name, help_text in (
@@ -226,6 +248,11 @@ def register(actions):
         cmd.add_argument("directory", type=Path)
         if name in ("verify", "resume", "report", "workbook"):
             cmd.add_argument("--manifest-sha256")
+        if name == "verify":
+            cmd.add_argument(
+                "--plan-sha256",
+                help="check the archived request and first journal against the reviewed plan",
+            )
         if name in ("resume", "report"):
             cmd.add_argument("--output", type=Path, required=True)
         if name == "resume":
@@ -235,9 +262,13 @@ def register(actions):
             cmd.add_argument("--cores", type=cores, help="positive count, or auto for this host")
             cmd.add_argument("--trust-archived-udf", action="store_true")
         if name == "workbook":
-            cmd.add_argument("--every", type=int, default=1, help="physical steps or steady iterations per sample")
+            cmd.add_argument(
+                "--every", type=int, default=1, help="physical steps or steady iterations per sample"
+            )
             target = cmd.add_mutually_exclusive_group(required=True)
-            target.add_argument("--output", type=Path, help="new directory for monitors.xlsx and workbook.json")
+            target.add_argument(
+                "--output", type=Path, help="new directory for monitors.xlsx and workbook.json"
+            )
             target.add_argument("--verify", type=Path, help="rebuild with the same archive and --every")
             cmd.add_argument("--workbook-sha256", help="trusted SHA-256 of workbook.json for --verify")
             cmd.add_argument("--strict", action="store_true", help="exit 1 if the source needs review")
@@ -377,11 +408,14 @@ def invoke(args, *, on_run=None):
             return preflight(**common, exe=args.exe, out_root=args.out_root)
         common["output"] = args.output
         if action == "plan":
-            return preview(**common)
-        return run(**common, exe=args.exe, on_run=on_run)
+            return preview(**common, dry_run=args.dry_run, show_journal=args.show_journal)
+        return run(**common, exe=args.exe, on_run=on_run, plan_sha256=args.plan_sha256)
     from .replay import replay, resume
 
-    checked = replay(args.directory, expected=args.manifest_sha256)
+    pins = (
+        {"plan_expected": args.plan_sha256} if action == "verify" and args.plan_sha256 is not None else {}
+    )
+    checked = replay(args.directory, expected=args.manifest_sha256, **pins)
     if action == "resume":
         return resume(
             checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf

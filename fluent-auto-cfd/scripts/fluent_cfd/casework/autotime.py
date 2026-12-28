@@ -74,6 +74,15 @@ def _delta(end, start):
     return float(Decimal(str(end)) - Decimal(str(start)))
 
 
+def requested_interval(end, start):
+    """Subtract printed decimal clocks. An explicit absolute goal never falls back to a trial."""
+    if type(start) not in (int, float) or not math.isfinite(start) or start < 0:
+        raise ValueError("Invalid restart time for --end-time")
+    if end <= start or end - start <= 4 * math.ulp(end):
+        raise ValueError("--end-time must be measurably later than the saved flow time")
+    return float(Decimal(str(end)) - Decimal(str(start)))
+
+
 def _partition(duration, req):
     count = min(100, req.max_steps)
     if req.min_dt:
@@ -139,6 +148,8 @@ def select(req, info, *, has_data, restart, release):
         purpose, origin = parent.purpose, parent.origin
         native_end, native_step = parent.native_end_s, parent.native_step
         hint = parent.hint
+    elif req.end_time_s is not None:
+        origin = "specified_end_time"
     elif duration is not None:
         origin = "specified_duration"
     elif steps is not None:
@@ -216,6 +227,10 @@ def finalize(decision, req, total, dt, tail):
     end = start + duration
     if not math.isfinite(end) or end <= start or min(dt, tail or dt) <= math.ulp(end):
         raise ValueError("Requested automatic step cannot be represented on the restart clock")
+    if req.end_time_s is not None:
+        if not math.isclose(end, req.end_time_s, rel_tol=0, abs_tol=4 * math.ulp(req.end_time_s)):
+            raise ValueError("Schedule would change the requested absolute end time")
+        end = req.end_time_s
     if req.time_resume and not math.isclose(
         end, req.time_resume.window_end_s, abs_tol=max(32 * math.ulp(end), 1e-9 * duration), rel_tol=0
     ):

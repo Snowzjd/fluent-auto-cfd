@@ -33,7 +33,7 @@ def _verify_command(folder, plan, text, solver_sha, legacy_clock):
         raise ValueError("Unexpected solver execution command")
 
 
-def replay(path: Path, *, expected=None):
+def replay(path: Path, *, expected=None, plan_expected=None):
     root = directory(Path(path).resolve())
     mpath = bound(root, "case-manifest.json")
     digest = signature(mpath, expected)
@@ -53,6 +53,8 @@ def replay(path: Path, *, expected=None):
             raise ValueError("Missing or malformed Case evidence checksum")
         signature(bound(root, name), expected_hash)
     bundle = read_json(bound(root, "case-request.json"))
+    if plan_expected is not None:
+        runner.plan_digest(bundle, files["part-0001/run.jou"], plan_expected)
     legacy_clock = "clock_format" not in bundle
     if not legacy_clock and bundle["clock_format"] != journal.CLOCK_FORMAT:
         raise ValueError("Unrecognized Journal clock format")
@@ -219,6 +221,8 @@ def replay(path: Path, *, expected=None):
     if plan["mode"] == "transient":
         start = source["restart"]["time_s"] if source["restart"] else 0.0
         receipt.update(physical_steps=used, target_time_s=start + model.elapsed(plan, plan["total"]))
+    if plan_expected is not None:
+        receipt["plan_sha256"] = plan_expected.lower()
     if review:
         receipt.update(review=review, passed=False)
     return {
@@ -257,7 +261,10 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
     if plan["mode"] == "transient":
         used = checked["receipt"]["physical_steps"]
         done = checked["receipt"]["completed"]
-        if plan.get("duration_s") is not None:
+        if req.get("end_time_s") is not None:
+            # Resolve again from the saved physical clock, retaining the absolute goal.
+            req.update(steps=None, duration_s=None)
+        elif plan.get("duration_s") is not None:
             req.update(steps=None, duration_s=model.remaining_duration(plan, done))
         else:
             req.update(steps=remaining)

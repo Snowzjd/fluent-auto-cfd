@@ -40,21 +40,14 @@ def preflight(
     case, *, req, data=None, sha256_case=None, sha256_data=None, exe=None, udf_dir=None, out_root=None
 ):
     from .. import environment, runtime
-    from .caseio import inspect
-    from .model import resolve
-    from .phases import udf_hashes
+    from .runner import assess, first_journal
 
-    source = inspect(
-        case,
-        data,
-        sha256_case=sha256_case,
-        sha256_data=sha256_data,
-        allow_renamed=req.allow_renamed_pair,
-        clock_details=req.auto_time,
+    bundle, _ = assess(
+        case, data=data, req=req, udf_dir=udf_dir, sha256_case=sha256_case, sha256_data=sha256_data
     )
+    source, plan, hashes = bundle["source"], bundle["plan"], bundle["udf"]
     info = source["case"]
-    plan = resolve(req, info, has_data=data is not None, restart=source["restart"])
-    hashes = udf_hashes(info, udf_dir)
+    _, plan_detail = first_journal(bundle)
     errors = []
     warnings = []
     if schedule := plan.get("auto_time"):
@@ -122,6 +115,7 @@ def preflight(
         "release": plan["release"],
         "case_release": info["release"],
         "plan": plan,
+        **plan_detail,
         "cells": info["cellCount"],
         "phases": info["phases"],
         "sources": source["files"],

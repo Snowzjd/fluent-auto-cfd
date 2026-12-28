@@ -663,8 +663,12 @@ def _transient_pair(folder, stem, clock, *, total_mode=False):
     return case, data
 
 
-@pytest.mark.parametrize("total_mode,pause", [(True, False), (True, True), (False, False)])
-def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch, total_mode, pause):
+@pytest.mark.parametrize(
+    "total_mode,pause,explicit",
+    [(True, False, False), (True, True, False), (False, False, False),
+     (True, False, True), (True, True, True)],
+)
+def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch, total_mode, pause, explicit):
     from fluent_cfd.casework.replay import resume
     from fluent_cfd.casework.report import export, verify_report
 
@@ -709,10 +713,14 @@ def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch
     monkeypatch.setattr(runner, "run_fluent", fake)
     root = tmp_path / "run"
     opts = ["--case", str(case), "--data", str(data), "--auto-time", "--inner", "1", "--checkpoint", "2"]
+    if explicit:
+        opts += ["--end-time", "0.0345"]
     preview = invoke(parser().parse_args(["case", "plan", *opts, "--output", str(tmp_path / "preview")]))
     assert preview["plan"]["auto_time"]["retries"] == 1
-    result = invoke(parser().parse_args(["case", "solve", *opts, "--output", str(root)]))
-    checked = replay(root, expected=result["manifest_sha256"])
+    pin = preview["plan_sha256"]
+    result = invoke(parser().parse_args(["case", "solve", *opts, "--plan-sha256", pin, "--output", str(root)]))
+    checked = replay(root, expected=result["manifest_sha256"], plan_expected=pin)
+    assert checked["receipt"]["plan_sha256"] == pin == result["plan_sha256"]
     assert checked["receipt"]["verified"]
     if pause:
         assert result["status"] == "paused" and not result["auto_time"]["window_reached"]
@@ -720,11 +728,11 @@ def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch
         result = resume(checked, root)
         checked = replay(root, expected=result["manifest_sha256"])
         assert checked["bundle"]["source"]["case"]["time_controls"]["duration_mode"] == "incremental_steps"
-        assert checked["bundle"]["plan"]["auto_time"]["origin"] == "case_end_time"
+        assert checked["bundle"]["plan"]["auto_time"]["origin"] == ("specified_end_time" if explicit else "case_end_time")
         assert result["final"]["step"] == 35 and clock["dt"] == pytest.approx(0.0005)
     assert result["status"] == "completed" and result["auto_time"]["window_reached"]
     assert result["final"]["time_s"] == pytest.approx(0.0345 if total_mode else 0.033)
-    assert result["auto_time"]["native_goal_reached"] is (True if total_mode else None)
+    assert result["auto_time"]["native_goal_reached"] is (True if total_mode and not explicit else None)
     out = tmp_path / "report"
     export(checked, out)
     assert verify_report(out, archive=root)["tables_recomputed"]
