@@ -15,7 +15,9 @@ description: 从 Ansys Fluent 的日志、监测 CSV、已有 Case/Data、成组
 | 监测 CSV、TSV、带列名的报表 | `case plot <表> --list-columns`，按相同物理量选 `--x`、`--y`。长表先 `--where`，物理秒轴才用 `--time-s` |
 | 已有 Case 或配套 Data，只查模型或面值 | `case probe --case <文件> [--data <文件>]`。配套 CFF 用 `--list-fields` 查面、相和数据源。只对指定面与字段提取 |
 | 某个壁面、端口、内部面的局部分布 | `case faces` 按选定的 `--zone` 和 `--field` 出图。需要定位面号用 `--viewer`，分布用 `--distribution` |
-| 单元云图、剖线、流线 | `case slice --case <文件> --data <文件> --list-fields` 查单元场。按实际材料与相域选字段、平面和 `--profile-at`。叠加用 `--overlay` |
+| 单元云图、剖线、流线 | `case slice --case <文件> --data <文件> --list-fields` 查单元场。按实际材料与相域选字段、平面和 `--profile-at`。叠加流线用 `--overlay`，取单元值用 `--viewer` |
+| 整个单元区的极值、分布或越界 | `case cells` 按体积或平面面积加权。沿轴用 `--axis` 和 `--bins`。已知合理区间时用 `--bounds LOW HIGH --exceptions` |
+| 比较两个已保存的场 | 在 `case slice` 或 `case cells` 后加 `--reference 参考Case 参考Data`，按同一模型、同一原始单元号做当前值减参考值。截面加 `--viewer` 交互对照 |
 | 一组保存点，或来自受管归档 | 先 `case catalog <目录>`。成对文件用 `--series-dir`、多次 `--pair` 或直接给归档。面区趋势用 `case history`，同色标截面对照用 `case frames` |
 | 归档含 `case-manifest.json` | 校验用 `case verify`，汇总用 `case review <归档> --statistics --output <新目录>`。只要 Excel 用 `case workbook`。两份瞬态归档用 `case step-compare` |
 | 准备求解已有 Case | [已有 Case 手册](references/existing-case.md)。`case inspect` 确认文件，`case preflight` 查阻断项。`case plan --dry-run --show-journal` 核对首段与预算，获准计算后用原参数加 `--plan-sha256` 执行 `case solve` |

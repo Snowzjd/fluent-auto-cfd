@@ -7,6 +7,8 @@
 | 已有监测量、试验表、残差文件 | 有列名的数值表，或原始日志 | `case plot` 或 `case log --full --plots` |
 | 壁面、出口或内部面区的局部值和分布 | 同一保存点的 CFF Case/Data | `case probe --list-fields` 后用 `case faces` |
 | 温度、压力、相分数等截面，速度流线，指定位置剖线 | 同上，单元场 | `case slice --list-fields` 后用 `case slice` |
+| 各单元区的极值、加权分布和沿轴分组 | 单个 CFF 文件对 | `case cells` |
+| 两个已保存的场有哪些变化 | 同一模型的两对 CFF 文件 | `case slice` 或 `case cells` 加 `--reference` |
 | 多个保存点的面区趋势，或固定截面同色标播放 | 保存序列或受管归档 | `case history` 或 `case frames` |
 | 整体结果、残差、守恒、监测量 Excel | 含 `case-manifest.json` 的归档 | `case review` |
 
@@ -51,12 +53,43 @@ $pick = @('--x','time_s','--time-s','--y','net_mass_kg_s','--title','净质量�
 ```powershell
 & $py -B $cli case slice @pair --list-fields
 $cut = @('--field','temperature','--axis','y','--fraction','0.503','--profile-at','x=auto')
-& $py -B $cli case slice @pair @cut --overlay --csv --format pdf --output "$r\cut01"
+& $py -B $cli case slice @pair @cut --overlay --viewer --csv --format pdf --output "$r\cut01"
 ```
 
 - 用单元场列表选择真实字段。需要限定材料或流体时，明确指定一个或多个 `--zone` 单元区。二维直接绘制原网格，去掉平面位置和法向。三维使用全网格轴向跨度的内部比例 `--fraction`，或指定 `--axis` 后以米给出 `--position-m`。同类参数可重复。若截面恰与网格面重合，按提示选择邻近位置并记录实际坐标。
 - `--streamlines` 另画速度与流线。`--overlay` 在标量图上叠加面内速度投影。流线只反映当前快照，不能用来判断粒子跨时刻的运动轨迹。相分数来自哪一相、速度来自哪一相需要分别核实。例如仅当目录确有对应域时，才选 `--phase vapor --field vof --overlay --velocity-phase mixture`。无相应速度时保留纯标量，不得擅自替换来源。
 - `--profile-at x=auto` 固定平面内 X 坐标，沿另一轴绘制。可重复指定 `--profile-at z=0.0003` 等实际坐标。自动位置查 `profile-summary.csv`。按原生多边形相交区间做长度加权，`profile-values.csv` 给出区间和单元号。缺测、材料空隙不跨接。截面统计为真实截面积加权，详见 `section-summary.csv`。`--csv` 另写 `section-values.csv`。只取数据用 `--no-plots`。
+
+### 交互查看
+
+`--viewer` 为每个截面另写一个本地网页。从 `index.html` 选择“交互查看截面”。点击截面或按原始单元编号定位，读取所在片的形心、面积和各字段。若同一单元产生多个截面片，重复定位即可轮换。灰色表示未保存或不适用，切换变量时保留选中单元。滚轮缩放，拖动平移，长窄模型的显示拉伸倍数标在图上。核对几何时选“等比例”。静态报告保留流线和剖线。
+
+浏览器只调整显示范围，不改变统计值。单个页面的原始数值数组上限为 128 MiB。超过时减少所选单元区、字段或去掉 `--viewer`。页面内含所选坐标和场值，按工程数据保管。
+
+## 整个单元区
+
+```powershell
+& $py -B $cli case cells @pair --list-fields
+& $py -B $cli case cells @pair --field temperature --field speed --axis x --bins 32 --output "$r\zone01"
+& $py -B $cli case cells @pair --field temperature --bounds 290 350 --exceptions --output "$r\screen01"
+```
+
+- 用 `--zone` 限定单元区。三维使用原单元体积，二维使用平面面积，轴对称算例也不换算旋转体积。`cell-summary.csv` 列出极值及单元位置、加权均值、标准差、均方根和累计权重分位值。VOF 另给出相分数乘几何权重的总和，三维为相体积，二维为相占平面面积。
+- `--axis` 可重复。`cell-profiles.csv` 按全网格轴向范围等宽分组，每个单元按形心位置计入一组，内部界点归右侧。空段留空。此处反映有限宽度区间内的加权分布，要在精确截面上统计请用 `slice`。
+- `--bounds` 只筛查一个量，示例的 290 至 350 K 请按工程要求替换。`cell-bands.csv` 分别列出低于区间、区间内和高于区间的单元数及几何权重。达到上下限计入区间。`--exceptions` 仅写越界明细。需要所有单元时改用 `--csv`。只要表格可加 `--no-plots`。
+
+## 同一模型的两个场
+
+```powershell
+$prior = @('--reference', "$r\earlier.cas.h5", "$r\earlier.dat.h5")
+& $py -B $cli case slice @pair @prior --field temperature --viewer --csv --output "$r\delta-cut"
+& $py -B $cli case cells @pair @prior --field temperature --axis x --output "$r\delta-zone"
+```
+
+`@pair` 指当前输入，`@prior` 指参考输入。双方核对网格、边界、物理设定、区域、版本、模式和相域覆盖，按相同原始单元编号计算 **当前减参考**。不对不同网格做插值。可附加 `--reference-sha256` 后跟参考 Case 和 Data 的两个可信摘要。两时钟都列在报告里，文件先后由用户指定。跨时刻的变化不能单独证明收敛、守恒或步长独立。
+
+- 在交互页选择“左右对照”，拖动分界查看同色标的参考场和当前场。变化量默认采用以零为中心的对称色标，完全一致时标为均匀零场。静态图、剖线及统计以差值为准。若用 `--overlay`，流线取当前速度。需要比较速度大小时用 `--field speed`。
+- `--range` 指定单个截面变化量的色标，`--bounds` 指定整场变化量的筛查区间。`--csv` 同时保存当前值、参考值和差。检查带符号均值之外，也看平均绝对变化、均方根和最大绝对变化，避免正负抵消。原始传质字段保留文件存储值，模型单位、符号与相间方向需另行核实。
 
 ## 保存序列与时间统计
 
@@ -84,4 +117,4 @@ $series = @('--series-dir', "$r\saves", '--data-pattern', 'run*.dat.h5')
 
 默认 PNG 160 dpi，按需加 `--dpi 300 --format svg --format pdf`。`history`、`report`、`log` 加 `--plots` 才输出独立图片。分辨率范围 96 至 600，过大画布应降低 DPI。大网格矢量文件中密集填色层可栅格化，保留矢量标注。先以默认设置核对范围、相域和单位，再导出高精度版本。
 
-保留原件及另行记录的可信摘要。`plot`、`faces`、`slice`、`history`、`frames` 使用同一输入和选择项，将 `--output` 改成 `--verify` 指向导出目录，分别可加 `--plot-sha256`、`--faces-sha256`、`--slice-sha256`、`--history-sha256`、`--frames-sha256`。`review` 复核自动读取原选项，可加 `--review-sha256` 和归档 `--manifest-sha256`。重新绘制逐字节对照需相同绘图环境和字体。无可信摘要时检验自洽。保留 `review_required` 与原始警告，文件可复现不代表物理结果已通过验收。
+保留原件及另行记录的可信摘要。`plot`、`faces`、`slice`、`cells`、`history`、`frames` 使用同一输入和选择项，将 `--output` 改成 `--verify` 指向导出目录，分别可加 `--plot-sha256`、`--faces-sha256`、`--slice-sha256`、`--cells-sha256`、`--history-sha256`、`--frames-sha256`。`review` 复核自动读取原选项，可加 `--review-sha256` 和归档 `--manifest-sha256`。重新绘制逐字节对照需相同绘图环境和字体。无可信摘要时检验自洽。保留 `review_required` 与原始警告，文件可复现不代表物理结果已通过验收。

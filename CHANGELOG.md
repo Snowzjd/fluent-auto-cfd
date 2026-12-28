@@ -1,3 +1,10 @@
+# Fluent Auto CFD v0.5.1
+
+- Measure complete native cell zones, weighted quantiles, extrema, phase volumes or planar areas, and spatial profiles. Select only out-of-band cells for smaller exports.
+- Compare two saved fields by native cell ID after checking geometry, boundary, physics and phase identities. Preserve both inputs and their signed differences.
+- Inspect section polygons in a local interactive page. Pick a cell, compare saved values on shared color scales and zoom at true aspect ratio. Check both viewer templates in the release kit.
+- Extend the Chinese command builder with whole-zone statistics, paired-field changes, custom color limits and detailed export controls.
+
 # Fluent Auto CFD v0.5.0
 
 - Review a first journal without staging large inputs. Pin the plan when solving and verifying. Set an absolute transient end time, preview an adjusted continuation from a verified pause, and verify its parent.

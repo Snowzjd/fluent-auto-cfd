@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Fluent Auto CFD 0.5.0 · 独立工作流使用说明</title>
+<title>Fluent Auto CFD 0.5.1 · 独立工作流使用说明</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#142f42;--muted:#506777;--green:#00685e;--line:#d6e2e6;--mint:#e4f5f0}
@@ -66,7 +66,7 @@ nav a:first-child{background:var(--mint);padding:0 10px;border-radius:5px}
 <path id="line" d="M0 0 C115 0 150 105 243 37 S339 18 399 23"/></defs>
 <g stroke="url(#flowLines)" stroke-width="1.6"><use href="#line" y="-6"/><use href="#line" y="6"/><use href="#line" y="18"/><use href="#line" y="30"/><use href="#line" y="42"/><use href="#line" y="54"/><use href="#line" y="66"/><use href="#line" y="78"/><use href="#line" y="90"/><use href="#line" y="102"/><use href="#line" y="114"/><use href="#line" y="126"/><use href="#line" y="138"/><use href="#line" y="150"/></g>
 </svg>
-<div>FLUENT AUTO CFD <span>0.5.0</span></div>
+<div>FLUENT AUTO CFD <span>0.5.1</span></div>
 <h1>Fluent 计算与出图</h1>
 <p>独立工作流 · Windows x64 便携命令行 · 可选项目级 Skill</p>
 </header>
@@ -185,7 +185,8 @@ $result.index</pre>
 <option value="faceList">查看可用面区和面字段</option>
 <option value="faces">面区分布图与交互查看</option>
 <option value="cellList">查看可用单元区和单元场</option>
-<option value="slice">截面云图、流线与剖线</option>
+<option value="slice">截面云图、流线、剖线与两帧对照</option>
+<option value="cells">整场统计、沿轴分布和区间筛查</option>
 </optgroup>
 <optgroup label="多个保存点">
 <option value="catalog">列出目录里的成组存档</option>
@@ -201,6 +202,9 @@ $result.index</pre>
 </select></label>
 <label data-on="pair" class="wide">Case 文件<input id="casePath" value="D:\CFD\model.cas.h5" spellcheck="false"></label>
 <label data-on="pair" class="wide">配套 Data 文件<input id="dataPath" value="D:\CFD\model.dat.h5" spellcheck="false"></label>
+<label data-on="spatial" class="wide">比较方式<select id="compare"><option value="one">只看当前场</option><option value="delta">同一网格两次保存的变化量（当前 − 参考）</option></select></label>
+<label data-on="reference" class="wide">参考 Case 文件<input id="refCase" placeholder="D:\CFD\earlier.cas.h5" spellcheck="false"></label>
+<label data-on="reference" class="wide">参考 Data 文件<input id="refData" placeholder="D:\CFD\earlier.dat.h5" spellcheck="false"></label>
 <label data-on="series">保存序列来自<select id="origin"><option value="run">受管作业归档</option><option value="dir">同一文件夹的 CFF 文件对</option></select></label>
 <label data-on="run">作业归档目录<input id="runPath" value="D:\CFD\run01" spellcheck="false"></label>
 <label data-on="dir">保存目录<input id="dirPath" value="D:\CFD\saves" spellcheck="false"></label>
@@ -216,10 +220,18 @@ $result.index</pre>
 <label data-on="cell">单元区名（可留空）<input id="cellZone" placeholder="按单元区列表填写" spellcheck="false"></label>
 <label data-on="field">物理量字段<input id="quantity" value="temperature" spellcheck="false"></label>
 <label data-on="field">相域（按清单填写）<input id="phase" value="phase-1" spellcheck="false"></label>
-<label data-on="cell">截面法向<select id="axis"><option value="auto">自动选面或原生二维</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
+<label data-on="spatial">更多字段（可留空）<input id="moreFields" placeholder="多个用英文逗号隔开，如 speed, pressure" spellcheck="false"></label>
+<label data-on="cells">统计方向<select id="binAxis"><option value="none">仅各单元区总体分布</option><option value="x">沿 X 分组</option><option value="y">沿 Y 分组</option><option value="z">沿 Z 分组（三维）</option></select></label>
+<label data-on="binning">等宽分组数（1 至 4096）<input id="bins" inputmode="numeric" value="32"></label>
+<label data-on="cells">统计区间（可留空）<input id="band" placeholder="下限,上限　例如 0,1"></label>
+<label data-on="cells">逐单元数据<select id="cellDetail"><option value="none">只导出汇总</option><option value="exceptions">仅导出区间外的单元</option><option value="all">全部导出（文件可能很大）</option></select></label>
+<label data-on="plane">截面法向<select id="axis"><option value="auto">自动选面或原生二维</option><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select></label>
 <label data-on="fixed">截面位置（米，可留空）<input id="position" placeholder="例如 0.012，也可为负值"></label>
-<label data-on="cell">流线<select id="flow"><option value="none">只画标量</option><option value="add">叠加面内流线</option></select></label>
+<label data-on="plane">流线<select id="flow"><option value="none">只画标量</option><option value="add">叠加面内流线</option></select></label>
 <label data-on="velocity">速度相域（默认跟随标量）<input id="velocityPhase" placeholder="有混合速度时可填 mixture" spellcheck="false"></label>
+<label data-on="plane">固定色标（可留空）<input id="colors" placeholder="下限,上限　例如 290,350"></label>
+<label data-on="slice">截面交互页<select id="view"><option value="yes">启用单元取值与缩放</option><option value="no">仅生成静态图和报表</option></select></label>
+<label data-on="plane">逐多边形明细<select id="sectionCsv"><option value="no">只导出汇总</option><option value="yes">导出 CSV（文件可能很大）</option></select></label>
 <label data-on="slice">沿线剖面（可留空）<input id="profile" placeholder="例如 x=auto 或 z=0.001" spellcheck="false"></label>
 <label data-on="frames">每隔多少个保存帧取样<input id="frameStep" inputmode="numeric" value="1"></label>
 <label data-on="review">Excel 间隔（实际步或迭代）<input id="bookStep" inputmode="numeric" value="1"></label>
@@ -230,6 +242,10 @@ $result.index</pre>
 <p id="intent" class="tip"></p>
 <pre id="recipe" aria-live="polite">请选择操作</pre>
 <p id="tip" class="tip"></p>
+<details><summary>截面与整场统计怎么选</summary>
+<p><strong>查某处的数值</strong>　选择截面云图。打开 <code>index.html</code>，点“交互查看截面”。可切换字段、按编号找单元、缩放和设置色标。长窄几何请看拉伸倍数，判断尺寸时切到等比例。灰色代表这个区域没有该值。要看流线或剖线，请看报告中的静态图。</p>
+<p><strong>查整块区域</strong>　选择整场统计。每个单元区独立统计，三维按单元体积加权，二维按平面面积加权。沿轴分组按单元形心归属，保留空段。筛查区间包括上下限，选择“仅导出区间外的单元”可减少大算例的文件体积。</p>
+<p><strong>查两次保存的变化</strong>　先填当前文件，再选“同一网格两次保存的变化量”并填写参考文件。两对文件需具有匹配的网格、边界、物理模型与字段。结果按同一原始单元号相减，筛查区间和指定色标作用于变化量。截面对照可在共用色标下左右拖动查看两帧。原始传质值的符号、方向和单位须按模型核实。</p></details>
 </section>
 
 <section id="skill">
@@ -238,7 +254,7 @@ $result.index</pre>
 <details><summary>在项目中安装并检查环境</summary>
 <p>使用 64 位 Python 3.12，建议在独立虚拟环境中操作。替换目标项目路径。安装器只校验和解包。依赖安装需要可用包源，离线机请预先准备匹配的 wheel。</p>
 <pre>$skills = 'D:\CFD\project\.agents\skills'
-python -I -B -S .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.5.0.zip --skills-dir $skills
+python -I -B -S .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-0.5.1.zip --skills-dir $skills
 if ($LASTEXITCODE) { throw '请检查安装目标和校验结果' }
 $homeCFD = Join-Path $skills 'fluent-auto-cfd'
 python -m pip install -r "$homeCFD\requirements-case.txt"
@@ -247,7 +263,7 @@ python -B "$homeCFD\scripts\auto_cfd.py" case --help</pre>
 <p>可直接用 Python 调用，也可在项目新会话中使用 <code>$fluent-auto-cfd</code>。网格路径与扩展后处理分别参阅 <code>references\execution.md</code> 和 <code>references\analysis.md</code>。</p></details>
 <details><summary>开发者恢复完整本地 Git 分支</summary>
 <p>在含交付的 <code>.bundle</code> 文件的目录运行。无需远程仓库或 GitHub 登录。</p>
-<pre>git clone --single-branch -b feature/skill-core .\fluent-auto-cfd-0.5.0.bundle .\workflow-source</pre></details>
+<pre>git clone --single-branch -b feature/skill-core .\fluent-auto-cfd-0.5.1.bundle .\workflow-source</pre></details>
 </section>
 <footer>更多选项请查 AutoCFD\README.md 或命令后的 --help。出图细节见 AutoCFD\fluent-auto-cfd\references\field-visualization.md。</footer>
 </main>
@@ -288,6 +304,15 @@ const number = (s)=>{
   if (!/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?$/.test(s)||!Number.isFinite(Number(s))) throw Error("请用米填写有限的截面或剖线坐标。");
   return s;
 };
+function interval(id,strict) {
+  const parts=val(id).split(/[,，]/).map(p=>p.trim());
+  const error="请用逗号分开两个有限数值。"+(strict?"色标上限必须大于下限。":"统计上限不能小于下限。");
+  if(parts.length!==2)throw Error(error);
+  try { parts.forEach(number); } catch { throw Error(error); }
+  const lo=Number(parts[0]),hi=Number(parts[1]);
+  if(lo>hi||(strict&&(lo===hi||!Number.isFinite(hi-lo))))throw Error(error);
+  return parts;
+}
 const help={
   faceList:"在 face_fields 中找到面区名、相域、来源和字段。要查看壁面或端口，请选面区分布图。",
   cellList:"查找单元区、字段和相域。适合温度、压力和相分数等空间分布。",
@@ -296,6 +321,7 @@ const help={
   faces:"使用面区字段清单中的名称。C0、C1 是邻接单元值，原生面值需在保存文件中存在。",
   history:"请按面区清单选择。保存点必须来自同一连续计算，面区与物理模型保持一致。",
   slice:"二维使用自动模式。三维可指定法向与位置，剖线的固定轴须在截面内。流线需要对应的速度分量。",
+  cells:"按各单元区统计。三维按体积，二维按平面面积。沿轴统计按形心落入的区间分组，区间筛查仅限单一变量。",
   frames:"同一模型至少两个保存点。各帧共用色标，保留首尾。播放进度按保存点切换。",
   log:"解析整份日志，导出数据表并绘制最近连续窗口的残差。",
   plot:"横轴须严格递增。表格保留原始行号，缺测不补零。重复 --y 可以增加曲线，同单位可加 --combine 共用坐标轴。",
@@ -307,10 +333,16 @@ function recipe(){
   const task=val("task");
   const selected = new Set([task]);
   const is=(...items)=>items.includes(task);
-  if (is("faceList","cellList","faces","slice")) selected.add("pair");
+  if (is("faceList","cellList","faces","slice","cells")) selected.add("pair");
   if (is("faces","history")) selected.add("face");
+  if (is("slice","cells")) {
+    selected.add("spatial");
+    if(val("compare")==="delta")selected.add("reference");
+  }
+  if (is("cells")&&val("binAxis")!=="none")selected.add("binning");
+  if (is("frames","slice","cells")) selected.add("cell");
   if (is("frames","slice")) {
-    selected.add("cell");
+    selected.add("plane");
     if(val("flow")==="add") selected.add("velocity");
     if(val("axis")!=="auto") selected.add("fixed");
   }
@@ -324,7 +356,7 @@ function recipe(){
     label.hidden=!selected.has(label.dataset.on);
     for(const elem of label.querySelectorAll("input,select")) elem.disabled=label.hidden;
   }
-  byId("intent").textContent=help[task];
+  byId("intent").textContent=help[task]+(selected.has("reference")?" 显示当前值减参考值。固定区间用于变化量。":"");
   const code=command.firstChild;
   const btn=command.querySelector("button");
   try {
@@ -351,6 +383,37 @@ function recipe(){
     if(is("history")) args.push("--metric",val("metric"),"--plots","--statistics");
     if(is("review")) args.push("--every",positive("bookStep"),"--statistics");
     if(selected.has("field")) args.push("--field",arg("quantity"),"--phase",arg("phase"));
+    if(selected.has("reference"))args.push("--reference",arg("refCase"),arg("refData"));
+    const extra=selected.has("spatial")&&val("moreFields");
+    if(extra){
+      const keys=extra.split(/[,，]/).map(s=>s.trim());
+      if(new Set([val("quantity"),...keys]).size!==keys.length+1)throw Error("请删除重复的字段。");
+      for(const key of keys)args.push("--field",quote(key));
+    }
+    if(is("cells")){
+      if(selected.has("binning")){
+        const bins=positive("bins");
+        if(Number(bins)>4096)throw Error("等宽分组数最多为 4096。");
+        args.push("--axis",val("binAxis"),"--bins",bins);
+      }
+      if(val("band")){
+        if(extra)throw Error("区间筛查只支持单个字段，请清空更多字段。");
+        args.push("--bounds",...interval("band",false));
+      }
+      if(val("cellDetail")==="exceptions"){
+        if(!val("band"))throw Error("仅导出区间外的单元时，请先填写统计区间。");
+        args.push("--exceptions");
+      }
+      if(val("cellDetail")==="all")args.push("--csv");
+    }
+    if(is("slice")&&val("view")==="yes")args.push("--viewer");
+    if(selected.has("plane")){
+      if(val("sectionCsv")==="yes")args.push("--csv");
+      if(val("colors")){
+        if(extra)throw Error("固定色标只支持单个字段，请清空更多字段。");
+        args.push("--range",...interval("colors",true));
+      }
+    }
     if(selected.has("cell")){
       if(val("cellZone")) args.push("--zone",arg("cellZone"));
       if(selected.has("fixed")) {

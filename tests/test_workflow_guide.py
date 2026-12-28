@@ -41,7 +41,7 @@ def test_offline_guide_identifiers_copy_and_routes():
     assert page.targets <= page.ids
     assert {"plots", "watch", "solve", "plan", "read", "export", "skill"} <= page.targets
     script = text.split("<script>")[1].split("</script>")[0]
-    refs = set(re.findall(r'(?:byId|val|arg|positive)\("([a-zA-Z]+)"\)', script))
+    refs = set(re.findall(r'(?:byId|val|arg|positive|interval)\("([a-zA-Z]+)"\)', script))
     assert refs and refs <= page.ids
     assert set(page.recipes) == {
         "faceList",
@@ -51,11 +51,15 @@ def test_offline_guide_identifiers_copy_and_routes():
         "frames",
         "faces",
         "slice",
+        "cells",
         "catalog",
         "review",
         "log",
         "plot",
     }
+    assert {"compare", "refCase", "refData", "moreFields", "band", "colors", "view"} <= page.ids
+    for flag in ("--viewer", "--reference", "--bounds", "--range", "--exceptions", "--bins"):
+        assert flag in script
     assert "writeText(block.firstChild.textContent)" in script
     assert "default-src 'none'" in text
     assert not any(s in script for s in ("fetch(", ".innerHTML", "eval(", "localStorage", "XMLHttpRequest"))

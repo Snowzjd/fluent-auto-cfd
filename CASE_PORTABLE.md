@@ -22,11 +22,14 @@ $zone = 'outlet'
 $field = 'temperature'
 & $cli case probe @pair --zone $zone --field $field --output .\new-probe --face-wide
 & $cli case faces @pair --zone $zone --field $field --viewer --distribution --output .\new-faces
-& $cli case slice @pair --field $field --format pdf --output .\new-cut
+& $cli case slice @pair --field $field --viewer --format pdf --output .\new-cut
+& $cli case cells @pair --field $field --axis x --bins 32 --output .\new-zones
 & $cli case step-compare .\run-a .\run-b --output .\new-comparison
 ```
 
 `case log` 默认查末尾 4 MiB。可加 `--full --output .\new-log --plots` 查看全程表格与最近的残差曲线。`case probe` 默认快速查询，加 `--strict` 或写入结果时完整核对输入。`case step-compare` 只接受两份受管瞬态归档。具体判读见[离线查询与排错](fluent-auto-cfd/references/observations.md)。
+
+截面目录中打开 `index.html`，从“交互查看截面”定位单元或切换字段。`case cells` 汇总完整单元区，沿轴按形心分组。两者都可加 `--reference .\prior.cas.h5 .\prior.dat.h5` 计算同一模型上当前场减参考场的差值。三维统计按体积加权，二维按平面面积加权，截面按截得的面积加权。
 
 有完整监测表可用 `case plot <表> --list-columns` 后逐列选择 `--x`、`--y`。同一模型多次保存可用 `case catalog <目录>` 查询顺序，再用 `case history --series-dir` 或 `case frames --series-dir`。参阅[离线出图与数据复核](fluent-auto-cfd/references/field-visualization.md)选择面区、单元区、剖线、相域与流线来源。
 
