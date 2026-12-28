@@ -207,7 +207,7 @@ def _draw(root, name, cut, profile, column, summary, phase):
     fig.text(
         0.09,
         0.875,
-        f"{phase}   |   {pos}   |   Native intervals. Gaps are unmeasured.",
+        f"{phase}   |   {pos}",
         fontsize=9.5,
         color=soft,
     )
@@ -217,6 +217,9 @@ def _draw(root, name, cut, profile, column, summary, phase):
         f"Length-weighted mean  {summary['length_weighted_mean']:.8g}    ·    Min  {summary['min']:.8g}    ·    Max  {summary['max']:.8g}",
         fontsize=10,
         color=ink,
+    )
+    fig.text(
+        0.955, 0.038, "Native cell intervals. Gaps are unmeasured.", ha="right", color=soft, fontsize=8.5
     )
     ax = fig.add_axes([0.09, 0.145, 0.865, 0.585])
     scale, xunit = _length_unit(max(abs(float(left[0])), abs(float(right[-1]))))

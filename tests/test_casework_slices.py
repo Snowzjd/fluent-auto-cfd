@@ -380,3 +380,64 @@ def test_sparse_gather_bounds_reads_and_preserves_noncontiguous_ids():
     values = surfaces._gather([(32, 30000000, ds)], ids)
     assert ds.count < 15
     np.testing.assert_array_equal(values, ids - 32)
+
+
+@pytest.mark.parametrize(
+    "opts",
+    [
+        ["--overlay", "--streamlines"],
+        ["--overlay", "--no-plots"],
+        ["--velocity-phase", "phase-1"],
+        ["--overlay", "--velocity-phase", ""],
+        ["--overlay", "--velocity-phase", "phase-7"],
+    ],
+)
+def test_velocity_mapping_requires_plots_and_known_domain(tmp_path, opts):
+    out = tmp_path / "invalid"
+    with pytest.raises(ValueError):
+        _cli(pair(tmp_path), "--field", "pressure", *opts, "--output", out)
+    assert not out.exists()
+
+
+def test_overlay_uses_only_common_coverage_and_labels_resolved_aliases(monkeypatch):
+    aliases = {"mixture": "phase-1", "vapor": "phase-8"}
+    reader = SimpleNamespace(aliases=aliases, phases=set(aliases.values()))
+    monkeypatch.setattr(section, "active_zones", lambda *a: {"speed": {1, 2, 3}})
+    phase, valid = section.overlay_zones(reader, "mixture", [], {"vof": {1, 4}, "temperature": {2, 4}})
+    assert (phase, valid) == ("phase-1", {1, 2})
+    assert section.phase_label("phase-8", aliases) == "vapor (phase-8)"
+    assert section.phase_label("phase-3", aliases) == "phase-3"
+    with pytest.raises(ValueError, match="common"):
+        section.overlay_zones(reader, "mixture", [], {"vof": {1, 4}, "temperature": {4}})
+
+
+@pytest.mark.parametrize("stagnant", [False, True])
+def test_overlay_does_not_silently_replace_the_scalar(tmp_path, stagnant):
+    pytest.importorskip("matplotlib")
+    files = pair(tmp_path)
+    if stagnant:
+        with h5py.File(files[1], "r+") as f:
+            f["results/1/phase-1/cells/SV_U/1"][0] = 0
+    out = tmp_path / "overlay"
+    params = [
+        "--field",
+        "pressure",
+        "--range",
+        0,
+        50,
+        "--overlay",
+        "--velocity-phase",
+        "phase-1",
+        "--strict",
+    ]
+    r = _cli(files, *params, "--output", out)
+    meta = json.loads((out / "slice.json").read_bytes())
+    assert r["passed"] == (not stagnant)
+    assert r["overlay_velocity_phase"] == "phase-1"
+    assert len(r["sections"][0]["summary"]) == 1
+    assert r["sections"][0]["summary"][0]["area_weighted_mean"] == 12
+    (image,) = meta["sections"][0]["images"]
+    assert image["file"] == "plane-001-pressure.png" and image["color_range"] == [0, 50]
+    assert image["streamlines"] == (not stagnant)
+    assert image["velocity_phase"] == (None if stagnant else "phase-1")
+    assert _cli(files, *params, "--verify", out)["verified"]

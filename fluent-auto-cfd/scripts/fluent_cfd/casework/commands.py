@@ -225,7 +225,18 @@ def register(actions):
         metavar="AXIS=METRES",
         help="line profile on each plane at a fixed coordinate, e.g. y=0.002 or z=auto. Repeatable",
     )
-    plane.add_argument("--streamlines", action="store_true", help="render projected velocity streamlines")
+    plane.add_argument(
+        "--streamlines", action="store_true", help="render a separate speed plot with projected streamlines"
+    )
+    plane.add_argument(
+        "--overlay",
+        action="store_true",
+        help="overlay projected streamlines on each selected scalar instead of a separate plot",
+    )
+    plane.add_argument(
+        "--velocity-phase",
+        help="use this explicit velocity domain for --overlay (default is the scalar phase)",
+    )
     plane.add_argument(
         "--range",
         nargs=2,

@@ -167,6 +167,16 @@ def phase_name(reader, name):
     return phase
 
 
+def phase_label(phase, aliases):
+    """Use only model-resolved aliases. Keep the native domain visible on standalone plots."""
+    if not phase:
+        return None
+    for alias, name in aliases.items():
+        if phase == name:
+            return f"{alias} ({phase})"
+    return phase
+
+
 def cell_zones(reader, names):
     zones = sorted(reader.cells.values(), key=lambda z: z.lo)
     missing = set(names) - {z.name for z in zones}
@@ -257,6 +267,21 @@ def active_zones(reader, phase, zones, keys, explicit):
         if inactive:
             raise ValueError(f"No requested field available in {inactive}")
     return result
+
+
+def overlay_zones(reader, name, zones, active):
+    """Restrict velocity vectors to actual scalar coverage. Never substitute a different phase."""
+    if not name:
+        return None, set()
+    phase = phase_name(reader, name)
+    velocities = active_zones(reader, phase, zones, ["speed"], False)["speed"]
+    common = set()
+    for key, ids in active.items():
+        both = velocities & ids
+        if not both:
+            raise ValueError(f"Selected velocity and scalar have no common zone ({key})")
+        common.update(both)
+    return phase, common
 
 
 def _safe_positions(coords, lower, upper):

@@ -48,6 +48,8 @@ def _settings(args):
             or args.csv
             or args.streamlines
             or args.profile_at
+            or args.overlay
+            or args.velocity_phase is not None
             or fractions
             or positions
             or args.axis != "auto"
@@ -65,6 +67,10 @@ def _settings(args):
         raise ValueError("--slice-sha256 requires --verify")
     if not keys and not args.streamlines:
         raise ValueError("Choose at least one --field or --streamlines. See --list-fields")
+    if args.overlay and (args.streamlines or not args.plots):
+        raise ValueError("--overlay requires plots and replaces the separate --streamlines image")
+    if args.velocity_phase is not None and (not args.overlay or not args.velocity_phase):
+        raise ValueError("--velocity-phase requires --overlay and a valid phase")
     if args.streamlines and not args.plots:
         raise ValueError("--streamlines requires plotting")
     if any(not math.isfinite(v) or not 0 < v < 1 for v in fractions):
@@ -92,6 +98,8 @@ def _settings(args):
         "plots": args.plots,
         "figure_export": settings(args.plots, args.dpi, args.formats),
         "streamlines": args.streamlines,
+        "overlay": args.overlay,
+        "velocity_phase": (args.velocity_phase or args.phase or "phase-1") if args.overlay else None,
         "profiles": profiles.parse(args.profile_at),
         "range": args.limits,
         "csv": args.csv,
@@ -193,7 +201,7 @@ def _view(cut):
     }
 
 
-def _draw(root, idx, cut, values, vector, options, phase):
+def _draw(root, idx, cut, values, vector, options, phase, velocity=None, *, aliases=None, clock=""):
     from .graphics import _field
 
     images = []
@@ -201,13 +209,18 @@ def _draw(root, idx, cut, values, vector, options, phase):
     view = _view(cut)
     where = f"{'xyz'[cut['axis']]} = {cut['position_m']:.9g} m" if "axis" in cut else "Native 2-D plane"
     requested = options["fields"]
+    domain = section.phase_label(phase, aliases or {})
+    flow = section.phase_label(velocity, aliases or {})
+    where = f"{clock}   |   {where}" if clock else where
 
-    def plot(key, arrows=False):
+    def plot(key, arrows=False, overlay=False):
         title = section.label(key)[1] if not arrows else "Projected streamlines"
         name = f"plane-{idx:03d}-" + ("streamlines" if arrows else key)
-        note = f"{phase}   |   {where}. " + (
+        note = f"{domain}   |   {where}. " + (
             "In-plane velocity, seeded on a masked grid." if arrows else "Cell values, no nodal averaging."
         )
+        if overlay:
+            note = f"{domain}   |   {where}. In-plane velocity from {flow}."
         limits = options["range"] if key == (requested or ["speed"])[0] else None
         if limits is None and key == "vof":
             limits = (0.0, 1.0)
@@ -225,31 +238,40 @@ def _draw(root, idx, cut, values, vector, options, phase):
             view,
             values[key],
             note,
-            vector=vector if arrows else None,
+            vector=vector if arrows or overlay else None,
             limits=limits,
         )
         images.append(
             {
                 "field": key,
-                "streamlines": arrows,
+                "streamlines": arrows or overlay,
+                "velocity_phase": velocity if overlay else phase if arrows else None,
                 "file": path,
                 "color_range": list(limits) if limits else None,
             }
         )
 
-    for key in requested:
-        plot(key)
-    if options["streamlines"]:
+    def trace(key, separate):
         try:
-            plot("speed", True)
+            plot(key, arrows=separate, overlay=not separate)
         except ExportError:
             raise
         except ValueError as exc:
             if not str(exc).startswith(("No in-plane flow", "No streamlines resolved")):
                 raise
-            notices.append("截面内未解析到可绘制的速度方向，已省略流线。请检查流动方向与切面法向。")
-            if "speed" not in requested:
-                plot("speed")
+            notices.append(
+                f"{section.label(key)[0]}图中未解析到可绘制的速度方向，已省略流线。请检查速度覆盖范围与切面法向。"
+            )
+            if not separate or key not in requested:
+                plot(key)
+
+    for key in requested:
+        if velocity:
+            trace(key, False)
+        else:
+            plot(key)
+    if options["streamlines"]:
+        trace("speed", True)
     return images, notices
 
 
@@ -275,8 +297,19 @@ def _build(root, case, data, bundle, options):
         if options["plots"]:
             stack.enter_context(export_options(**options["figure_export"]))
         phase = section.phase_name(reader, options["phase"])
+        domain = section.phase_label(phase, reader.aliases)
+        state = bundle["restart"]
+        clock = (
+            f"t = {state['time_s']:.10g} s, step {state['step']}"
+            if info["mode"] == "transient"
+            else f"iteration {state['iteration']}"
+        )
         zones = section.cell_zones(reader, options["zones"])
         active = section.active_zones(reader, phase, zones, keys, bool(options["zones"]))
+        velocity, moving = section.overlay_zones(reader, options["velocity_phase"], zones, active)
+        ranks = dict(active)
+        if moving:
+            ranks["overlay_velocity"] = moving
         arrays = fields.geometry(case, info)
 
         def table(name, header):
@@ -313,7 +346,7 @@ def _build(root, case, data, bundle, options):
         cuts = section.sections(
             arrays,
             reader,
-            active,
+            ranks,
             axis=options["axis"],
             fractions=options["fractions"],
             positions=options["positions_m"],
@@ -323,7 +356,10 @@ def _build(root, case, data, bundle, options):
             axis = "xyz"[cut["axis"]] if "axis" in cut else "xy"
             point = cut.get("position_m")
             areas, centers = section.polygon_measures(cut)
-            values, vector = section.sample(reader, phase, cut, active, options["streamlines"])
+            reuse = velocity == phase and active.get("speed") == moving
+            values, vector = section.sample(reader, phase, cut, active, options["streamlines"] or reuse)
+            if velocity and not reuse:
+                _, vector = section.sample(reader, velocity, cut, {"speed": moving}, True)
             rows = list(_numbers(cut, zones, values, areas))
             for row in rows:
                 summary.writerow(
@@ -337,15 +373,30 @@ def _build(root, case, data, bundle, options):
                 )
             if cells:
                 _cells(cells, i, cut, zones, values, areas, centers)
-            if options["streamlines"] or (options["profiles"] and options["plots"]):
+            if options["streamlines"] or velocity or (options["profiles"] and options["plots"]):
                 cut["neighbors"] = section.neighbors(arrays, cut)
             images, notes = (
-                _draw(root, i, cut, values, vector, options, phase) if options["plots"] else ([], [])
+                _draw(
+                    root,
+                    i,
+                    cut,
+                    values,
+                    vector,
+                    options,
+                    phase,
+                    velocity,
+                    aliases=reader.aliases,
+                    clock=clock,
+                )
+                if options["plots"]
+                else ([], [])
             )
             notes.extend(_warnings(rows))
             lines = []
             if options["profiles"]:
-                lines, issues = profiles.export(root, i, cut, zones, values, phase, options, writers)
+                lines, issues = profiles.export(
+                    root, i, cut, zones, values, domain + "   |   " + clock, options, writers
+                )
                 notes.extend(issues)
             records.append(
                 {
@@ -388,6 +439,10 @@ def _build(root, case, data, bundle, options):
         "source_restrictions": info["blocked"],
         "phase": phase,
         "model": model,
+        "overlay_velocity_phase": velocity,
+        "phase_label": domain,
+        "overlay_velocity_label": section.phase_label(velocity, reader.aliases),
+        "overlay_velocity_zones": sorted(moving),
         "restart": {
             k: bundle["restart"][k]
             for k in (("iteration", "step", "time_s") if info["mode"] == "transient" else ("iteration",))
@@ -432,7 +487,7 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
             else f"稳态 · 迭代 {r['iteration']}"
         )
         emit(
-            f"<p>{clock}　{escape(meta['phase'])}　{len(meta['sections'])} 个截面　{escape(meta['status'])}</p>"
+            f"<p>{clock}　{escape(meta['phase_label'])}　{len(meta['sections'])} 个截面　{escape(meta['status'])}</p>"
         )
         links = [("section-summary.csv", "截面统计"), (MANIFEST, "输入与校验清单")]
         if meta["selection"]["profiles"]:
@@ -446,6 +501,10 @@ th{background:#eef6f7}td:first-child,th:first-child{text-align:left}
             emit("<p>二维按原生平面面积统计。轴对称工况采用子午面面积，不含旋转体积权重。</p>")
         if meta["selection"]["streamlines"]:
             emit("<p>流线方向来自面内速度投影，背景色表示完整速度大小。仅代表该时刻的面内趋势。</p>")
+        if meta["overlay_velocity_phase"]:
+            emit(
+                f"<p>颜色表示所选物理量。叠加的面内流线取自 {escape(meta['overlay_velocity_label'])}，只在两种数据共同覆盖的区域绘制。</p>"
+            )
         if "mass_transfer_raw" in meta["selection"]["fields"]:
             emit('<p class="warn">原始传质场沿用存储值。单位、正负和相间方向需按模型另行复核。</p>')
         if meta["source_restrictions"]:
@@ -563,6 +622,7 @@ def run(args):
         "solver_started": False,
         "engineering_acceptance": None,
         "phase": meta["phase"],
+        "overlay_velocity_phase": meta["overlay_velocity_phase"],
         "output": str(root),
         "slice_sha256": digest,
         "verified": checking,

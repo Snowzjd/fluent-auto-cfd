@@ -29,9 +29,13 @@ def _options(args):
         raise ValueError("Choose a fraction between zero and one")
     if args.position_m is not None and (args.axis == "auto" or not math.isfinite(args.position_m)):
         raise ValueError("--position-m requires a finite position and a specified --axis")
-    if args.limits and (not all(math.isfinite(v) for v in args.limits) or args.limits[0] >= args.limits[1]):
+    if args.limits and (
+        not all(math.isfinite(v) for v in args.limits)
+        or args.limits[0] >= args.limits[1]
+        or not math.isfinite(args.limits[1] - args.limits[0])
+    ):
         raise ValueError("Choose finite increasing bounds for --range")
-    if args.velocity_phase and not args.streamlines:
+    if args.velocity_phase is not None and (not args.streamlines or not args.velocity_phase):
         raise ValueError("--velocity-phase requires --streamlines")
     if args.field not in section.FIELDS:
         raise ValueError("Choose one native cell field from case slice --list-fields")
@@ -64,17 +68,12 @@ def _selection(reader, opts):
     phase = section.phase_name(reader, opts["phase"])
     zones = section.cell_zones(reader, opts["zones"])
     primary = section.active_zones(reader, phase, zones, [key], bool(opts["zones"]))
-    velocity = None
-    moving = set()
-    if opts["velocity_phase"]:
-        velocity = section.phase_name(reader, opts["velocity_phase"])
-        speed = section.active_zones(reader, velocity, zones, ["speed"], False)
-        moving = speed["speed"] & primary[key]
-        if not moving:
-            raise ValueError("Selected velocity and scalar have no common zone")
+    velocity, moving = section.overlay_zones(reader, opts["velocity_phase"], zones, primary)
     return zones, {
         "phase": phase,
         "velocity_phase": velocity,
+        "phase_label": section.phase_label(phase, reader.aliases),
+        "velocity_label": section.phase_label(velocity, reader.aliases),
         "scalar_zones": sorted(primary[key]),
         "velocity_zones": sorted(moving),
         "components": list(reader.components),
@@ -162,10 +161,10 @@ def _render(stage, cache, meta, cut):
         clock = (
             f"t = {s['time_s']:.10g} s, step {s['step']}" if transient else f"iteration {s['iteration']}"
         )
-        note = f"{chosen['phase']}   |   {clock}   |   {where}"
+        note = f"{chosen['phase_label']}   |   {clock}   |   {where}"
         arguments = (stage, f"frame-{i:04d}", labels[1], unit, labels[2], view, payload[:, 0])
         extra = (
-            f". In-plane velocity from {chosen['velocity_phase']}."
+            f". In-plane velocity from {chosen['velocity_label']}."
             if vector is not None
             else ". Native cell values."
         )
@@ -185,7 +184,7 @@ def _render(stage, cache, meta, cut):
     meta["trend"] = _line_plot(
         stage / "section-history.png",
         labels[1] + " on the selected section",
-        f"{chosen['phase']}   |   {where}. Only selected saved samples are shown. Lines are visual guides.",
+        f"{chosen['phase_label']}   |   {where}. Only selected saved samples are shown. Lines are visual guides.",
         [e[meta["axis"]] for e in entries],
         {label: [e["summary"][k] for e in entries] for label, k in quantities.items()},
         xlabel="Physical time [s]" if transient else "Solver iteration",
@@ -459,7 +458,7 @@ def _html(path, meta):
     rows = meta["frames"]
     scale = meta["scale"]
     limits = scale["range"]
-    phase = escape(meta["coverage"]["phase"])
+    phase = escape(meta["coverage"]["phase_label"])
     where = (
         "二维原始平面"
         if meta["normal"] == "xy"
@@ -485,7 +484,7 @@ def _html(path, meta):
             emit("<p>整体变化为零或仅达到浮点舍入量级，使用单色显示。</p>")
         if meta["coverage"]["velocity_phase"]:
             emit(
-                f"<p>面内流线取自 {escape(meta['coverage']['velocity_phase'])}。颜色始终表示{scalar}。</p>"
+                f"<p>面内流线取自 {escape(meta['coverage']['velocity_label'])}。颜色始终表示{scalar}。</p>"
             )
         if key == "mass_transfer_raw":
             emit('<p class="warn">原始传质场未经模型、单位和相间方向复核，不能直接解释成净相变速率。</p>')
