@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import re
 import time
 from hashlib import sha256
@@ -11,7 +12,17 @@ from pathlib import Path
 from ..environment import select_fluent
 from ..results import document
 from ..runtime import run_fluent
-from . import caseio, evidence, fields, journal, lee_audit, model, phase_audit, pseudo
+from . import (
+    caseio,
+    evidence,
+    fields,
+    journal,
+    lee_audit,
+    model,
+    phase_audit,
+    pseudo,
+    telemetry,
+)
 from .analysis import boiling_balance
 from .model import Control, Request
 from .phases import udf_hashes
@@ -477,17 +488,7 @@ def _poll_state(root, folder, state, *, force=False):
         state["status"] = "saving"
     if not force and time.monotonic() - state.get("_tick", 0) < 1.0:
         return
-    path = folder / "fluent.trn"
-    if path.is_file():
-        with path.open("rb") as f:
-            f.seek(max(0, path.stat().st_size - 131072))
-            tail = f.read().decode("ascii", "replace")
-        try:
-            rows = evidence.residuals(tail.rsplit("\nCFDW_BEGIN ", 1)[-1])
-            if rows:
-                state["latest"] = rows[-1]
-        except ValueError:
-            pass
+    telemetry.update(state, folder)
     atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
     state["_tick"] = time.monotonic()
 
@@ -548,10 +549,20 @@ def run(
         on_run(root)
     source, plan, udf = bundle["source"], bundle["plan"], bundle["udf"]
     info = source["case"]
-    state = {"status": "running", "completed": 0, "total": plan["total"], "phase": "preparing"}
+    state = {
+        "status": "running",
+        "completed": 0,
+        "total": plan["total"],
+        "phase": "preparing",
+        "mode": plan["mode"],
+        "host_logical_cpus": os.cpu_count(),
+        "start_iteration": (source["restart"] or {}).get("iteration", 0),
+    }
     if plan["mode"] == "transient":
         start = source["restart"]["time_s"] if source["restart"] else 0.0
-        state.update(target_time_s=start + model.elapsed(plan, plan["total"]), physical_steps=0)
+        state.update(
+            start_time_s=start, target_time_s=start + model.elapsed(plan, plan["total"]), physical_steps=0
+        )
         if plan.get("auto_time"):
             state["auto_time"] = plan["auto_time"]
     atomic(root, state)
@@ -603,6 +614,10 @@ def run(
                 snapshot(bound(root, ref), folder / name, files[ref])
                 files[f"{folder.name}/{name}"] = files[ref]
             path = _write(folder, text)
+            telemetry.clear(state)
+            if folder.name == "reopen":
+                for key in ("effective_dt_s", "inner_limit", "retry_reason"):
+                    state.pop(key, None)
             state.update(session=folder.name, phase="reopening" if folder.name == "reopen" else "solving")
             atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
             run_fluent(solver, folder, path, poll=lambda: _poll_state(root, folder, state), **native)
@@ -655,6 +670,9 @@ def run(
                 attempts.append(item)
                 files.update(_tracked(root, name, [*_logs(), *udf]))
                 control = next_control
+                telemetry.clear(state)
+                state.update(phase="retrying", retry_reason="numerical_failure", retries=retries)
+                atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
                 continue
             files.update(
                 _tracked(root, name, [*_logs(), *_outputs(not done, info["format"] == "legacy"), *udf])
@@ -667,7 +685,9 @@ def run(
                 item.update(verdict="retry", reason=cause)
                 attempts.append(item)
                 retries += 1
+                telemetry.clear(state)
                 state.update(phase="retrying", retry_reason=cause, retries=retries)
+                atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
                 continue
             retries = 0
             done += result["completed"]
@@ -675,6 +695,7 @@ def run(
             if plan["mode"] == "transient":
                 used += len(result["records"])
                 state["physical_steps"] = used
+                state["last_dt_s"] = result["records"][-1]["dt"]
             last_folder = folder
             checkpoint = "../" + name + "/final.cas.h5"
             review = _review(req, result, accepted[-1] if accepted else None)
@@ -685,7 +706,16 @@ def run(
                 control = model.adjust(plan, info, control, cause)
             item.update(verdict="saved", reason=cause, completed=result["completed"], paused=paused)
             attempts.append(item)
-            state.update(completed=done, checkpoint=name, last_clock=before, phase="checkpoint")
+            telemetry.clear(state)
+            state.pop("retry_reason", None)
+            state.update(
+                completed=done,
+                checkpoint=name,
+                last_clock=before,
+                phase="checkpoint",
+                retries=0,
+                start_iteration=accepted[0]["initial"]["iteration"],
+            )
             if "phase_monitor" in result:
                 state["phase_monitor"] = result["phase_monitor"]
             atomic(root, {k: v for k, v in state.items() if not k.startswith("_")})
@@ -727,6 +757,18 @@ def run(
         result = {
             "status": status,
             "phase": "finished",
+            **{
+                k: state[k]
+                for k in (
+                    "mode",
+                    "total",
+                    "start_iteration",
+                    "host_logical_cpus",
+                    "start_time_s",
+                    "last_dt_s",
+                )
+                if k in state
+            },
             "checkpoint": last_folder.name,
             **metrics,
             "manifest_sha256": signature(root / "case-manifest.json"),

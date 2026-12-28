@@ -142,22 +142,42 @@ def _tail(path, limit=512 * 1024):
         return f.read(limit).decode("utf-8", errors="replace")
 
 
-def _snapshot(folder):
-    import psutil
+def _snapshot(folder, host_cpus=None):
 
     samples = []
     for line in _tail(folder / "resources.jsonl").splitlines()[-4:]:
         try:
             sample = json.loads(line)
-            if isinstance(sample, dict) and isinstance(sample.get("processes"), list):
+            if not isinstance(sample, dict) or not isinstance(sample.get("processes"), list):
+                continue
+            if not isinstance(sample.get("phase"), str):
+                continue
+            values = [
+                sample["elapsed_s"],
+                *(
+                    sample.get(k)
+                    for k in ("free_disk_bytes", "available_physical_bytes")
+                    if sample.get(k) is not None
+                ),
+            ]
+            for proc in sample["processes"]:
+                values.extend(
+                    [
+                        proc["pid"],
+                        proc["creation_time_100ns"],
+                        proc.get("rss_bytes", 0),
+                        proc.get("cpu_time_s", 0),
+                    ]
+                )
+            if all(type(x) in (int, float) and x >= 0 and math.isfinite(x) for x in values):
                 samples.append(sample)
-        except ValueError:
+        except (ValueError, KeyError, TypeError, OverflowError, AttributeError):
             continue
     if not samples:
         return None
     last = samples[-1]
     rows = last["processes"]
-    utilization = None
+    utilization = used_cores = None
     if len(samples) >= 2:
         previous = samples[-2]
 
@@ -172,34 +192,82 @@ def _snapshot(folder):
         interval = last["elapsed_s"] - previous["elapsed_s"]
         if interval > 0 and before.keys() & after.keys():
             d = math.fsum(max(0, after[k] - before[k]) for k in after.keys() & before.keys())
-            utilization = round(100 * d / interval / (psutil.cpu_count() or 1), 2)
+            used_cores = round(d / interval, 4)
+            if type(host_cpus) is int and host_cpus > 0:
+                utilization = round(100 * d / interval / host_cpus, 2)
     result = {
         "phase": last["phase"],
         "elapsed_s": last["elapsed_s"],
         "observed_processes": len(rows),
         "sampled_cpu_percent_host": utilization,
+        "sampled_cpu_cores": used_cores,
+        "host_logical_cpus": host_cpus,
         "sampled_rss_bytes": sum(r.get("rss_bytes", 0) for r in rows),
         "free_disk_bytes": last.get("free_disk_bytes"),
         "available_physical_bytes": last.get("available_physical_bytes"),
     }
     if (folder / "execution.json").is_file():
-        receipt = read_json(folder / "execution.json")
-        result.update(cleanup_verified=receipt["cleanup_verified"], returncode=receipt["returncode"])
+        try:
+            receipt = read_json(folder / "execution.json")
+            result.update(cleanup_verified=receipt["cleanup_verified"], returncode=receipt["returncode"])
+        except (OSError, ValueError, KeyError):
+            result["cleanup_verified"] = None
     return result
 
 
 def status(path):
+    from . import telemetry
+
     root = directory(path.resolve())
     state = read_json(root / "case-status.json")
     if state.get("schema") != SCHEMA:
         raise ValueError("Unrecognized Case archive")
+    old = "mode" not in state
+    if old and (root / "case-request.json").is_file():
+        # Older status files omitted the mode and restart clock. Read stored
+        # request metadata only. No archive replay or solver launch here.
+        try:
+            req = read_json(root / "case-request.json", limit=8 * 1024 * 1024)
+        except (OSError, ValueError):
+            req = {}
+            state["metadata_warning"] = "older_request_unavailable"
+        plan = req.get("plan") or {}
+        start = (req.get("source") or {}).get("restart") or {}
+        state["mode"] = plan.get("mode")
+        state.setdefault("total", plan.get("total"))
+        state.setdefault("start_iteration", start.get("iteration", 0))
+        if state["mode"] == "transient":
+            state.setdefault("start_time_s", start.get("time_s", 0.0))
     name = state.get("session") or ("reopen" if state.get("reopened") else state.get("checkpoint"))
-    if name and re.fullmatch(r"part-\d{4}|reopen", name):
+    active = state["status"] in ("running", "saving")
+    if name and re.fullmatch(r"part-\d{4,9}|reopen", name):
         folder = root / name
         if folder.exists():
-            state["resources"] = _snapshot(directory(folder))
-    if state["status"] in ("running", "saving"):
+            folder = directory(folder)
+            state["resources"] = _snapshot(folder, state.get("host_logical_cpus"))
+            if state["resources"]:
+                state["resources"]["session"] = name
+            if old and active:
+                telemetry.update(state, folder)
+    if active:
         state["heartbeat_age_s"] = max(0, round(time.time() - state["updated_unix_s"], 2))
+        state["heartbeat_stale"] = state["heartbeat_age_s"] > telemetry.STALE_S
+    state["progress"] = telemetry.progress(state)
+    if old and not active and state["progress"]["mode"] == "transient":
+        saved = state["progress"]["saved"]
+        if saved and saved.get("dt_s") is None and re.fullmatch(r"part-\d{4,9}", saved["checkpoint"]):
+            # A historical status omitted dt. Only associate a printed step
+            # size with it when both stored coordinates match a save marker.
+            folder = root / saved["checkpoint"]
+            if folder.is_dir():
+                clock = telemetry.observe(directory(folder) / "fluent.trn", transient=True).get("clock")
+                if (
+                    clock
+                    and clock["marker"] == "CFDW_SAVED"
+                    and clock["step"] == saved["step"]
+                    and math.isclose(clock["time_s"], saved["time_s"], rel_tol=1e-11)
+                ):
+                    saved.update(dt_s=clock["dt_s"], dt_source="matching_save_marker")
     return state
 
 

@@ -362,6 +362,17 @@ def register(actions):
         cmd.add_argument("directory", type=Path)
         if name in ("verify", "resume", "report", "workbook"):
             cmd.add_argument("--manifest-sha256")
+        if name == "status":
+            cmd.add_argument(
+                "--watch", action="store_true", help="stream JSON lines until exit or stale heartbeat"
+            )
+            cmd.add_argument("--interval", type=float, help="watch period in seconds, default 1")
+            cmd.add_argument("--samples", type=int, help="stop watching after at most N observations")
+            cmd.add_argument(
+                "--dashboard",
+                type=Path,
+                help="new directory for a read-only local HTML dashboard and JSONL",
+            )
         if name == "verify":
             cmd.add_argument(
                 "--plan-sha256",
@@ -467,7 +478,17 @@ def invoke(args, *, on_run=None):
     if action in ("status", "diagnose"):
         from . import support
 
-        return support.status(args.directory) if action == "status" else support.diagnose(args.directory)
+        if action == "diagnose":
+            return support.diagnose(args.directory)
+        if args.watch:
+            from .watch import stream
+
+            return stream(
+                args.directory, interval=args.interval, samples=args.samples, dashboard=args.dashboard
+            )
+        if any(v is not None for v in (args.interval, args.samples, args.dashboard)):
+            raise ValueError("--interval, --samples and --dashboard require --watch")
+        return support.status(args.directory)
     if action in ("pause", "stop"):
         from .storage import SCHEMA, directory, read_json
 

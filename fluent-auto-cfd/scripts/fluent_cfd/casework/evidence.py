@@ -7,8 +7,6 @@ import re
 from pathlib import Path
 
 from ..results import read
-from .caseio import open_ports
-from .model import target_ratio
 from .storage import read_json
 
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eEdD][+-]?\d+)?"
@@ -219,6 +217,8 @@ def flux(text, info):
     mp = info["phases"]
     if len(masses) != (3 if mp else 1):
         raise ValueError("Missing or duplicated phase mass reports")
+    from .caseio import open_ports
+
     ports = open_ports(info)
     allowed = {z["name"] for z in info["zones"]} | {"Net"}
     if any(set(g) - allowed or set(ports) - set(g) for g in masses):
@@ -278,6 +278,8 @@ def same_clock(first, second):
 
 
 def parse(text, info, req, plan, control, initial, final, *, count, paused=False):
+    from .model import target_ratio
+
     begins = list(_BEGIN.finditer(text))
     clocks = list(_CLOCK.finditer(text))
     reports = list(_FLUX.finditer(text))

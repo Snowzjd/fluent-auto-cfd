@@ -275,6 +275,14 @@ def main(argv=None):
 def dispatch(args, *, on_run=None):
     try:
         out = invoke(args) if on_run is None else invoke(args, on_run=on_run)
+        if getattr(args, "case_action", None) == "status" and getattr(args,"watch", False):
+            last = {}
+            try:
+                for last in out:
+                    print(json.dumps(last,ensure_ascii=True,allow_nan=False,separators=(",",":")),flush=True)
+            except KeyboardInterrupt:
+                return 130
+            return int(last.get("heartbeat_stale") is True or last.get("status") in ("failed", "stopped", "review_required"))
         if "evidence" in out and args.command in ("simulate", "run", "validate-mesh"):
             out = {key: val for key, val in out.items() if key != "evidence"}
         print(json.dumps(out, ensure_ascii=True, allow_nan=False, indent=2))
