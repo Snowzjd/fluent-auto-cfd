@@ -141,7 +141,7 @@ def _numbers(cut, zones, values, areas):
                 yield _row(key, z, cut, vector, areas, inside)
 
 
-def _cells(writer, index, cut, zones, values, areas, centers):
+def _cells(writer, index, cut, zones, values, areas, centers, *, tags=()):
     names = {z.id: probe._label(z.name) for z in zones}
     xyz = [None, None, None]
     for k, (cell, z) in enumerate(zip(cut["cell_indices"], cut["zone_ids"], strict=True)):
@@ -152,6 +152,7 @@ def _cells(writer, index, cut, zones, values, areas, centers):
         writer.writerow(
             [
                 index,
+                *tags,
                 k + 1,
                 int(cell) + 1,
                 int(z),
@@ -180,18 +181,22 @@ def _digest(cut, values, areas, centers):
     return digest.hexdigest()
 
 
-def _draw(root, idx, cut, values, vector, options, phase):
-    from .graphics import _field
-
-    images = []
-    notices = []
-    view = {
+def _view(cut):
+    return {
         "cell_indices": np.arange(len(cut["polygons"])),
         "polygons": cut["polygons"],
         "plane_axes": cut["plane_axes"],
         "native_indices": cut["cell_indices"],
         "neighbors": cut.get("neighbors"),
     }
+
+
+def _draw(root, idx, cut, values, vector, options, phase):
+    from .graphics import _field
+
+    images = []
+    notices = []
+    view = _view(cut)
     where = f"{'xyz'[cut['axis']]} = {cut['position_m']:.9g} m" if "axis" in cut else "Native 2-D plane"
     requested = options["fields"]
 

@@ -110,6 +110,24 @@ def _figure_args(cmd):
     )
 
 
+def _sequence_inputs(cmd):
+    cmd.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
+    cmd.add_argument(
+        "--pair",
+        type=Path,
+        nargs=2,
+        metavar=("CASE", "DATA"),
+        action="append",
+        help="ordered CFF pair, repeat for every saved time instead of an archive",
+    )
+    cmd.add_argument("--manifest-sha256", help="trusted SHA-256 of the archive manifest")
+    cmd.add_argument(
+        "--allow-renamed-pair",
+        action="store_true",
+        help="confirm that renamed --pair inputs belong together",
+    )
+
+
 def _history_selectors(cmd, *, required):
     cmd.add_argument(
         "--saved-only", action="store_true", help="omit initial field from a verified face history"
@@ -223,24 +241,57 @@ def register(actions):
     target.add_argument("--verify", type=Path, help="regenerate a report using the same pair and selectors")
     plane.add_argument("--slice-sha256", help="trusted SHA-256 of slice.json for --verify")
     plane.add_argument("--strict", action="store_true", help="return 1 for findings requiring review")
+    frame = subs.add_parser(
+        "frames", help="compare native CFF sections over saved times with one color scale"
+    )
+    _sequence_inputs(frame)
+    _figure_args(frame)
+    frame.set_defaults(plots=True)
+    frame.add_argument("--saved-only", action="store_true", help="archive only, skip the initial field")
+    frame.add_argument("--field", required=True, help="one cell quantity from case slice --list-fields")
+    frame.add_argument("--zone", action="append", help="cell zone, repeatable")
+    frame.add_argument("--phase", default="phase-1", help="scalar phase or alias")
+    frame.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
+    cut = frame.add_mutually_exclusive_group()
+    cut.add_argument("--fraction", type=float, help="3-D cut coordinate as a fraction of the full extent")
+    cut.add_argument("--position-m", type=float, help="absolute coordinate in metres on the chosen axis")
+    frame.add_argument(
+        "--streamlines", action="store_true", help="overlay projected velocity on the scalar map"
+    )
+    frame.add_argument(
+        "--velocity-phase", help="explicit phase for velocity only, default is the selected scalar phase"
+    )
+    scale = frame.add_mutually_exclusive_group()
+    scale.add_argument(
+        "--range",
+        type=float,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        dest="limits",
+        help="use the same fixed color limits for every image",
+    )
+    scale.add_argument(
+        "--data-range",
+        action="store_true",
+        help="use saved min/max even for volume fractions and signed components",
+    )
+    frame.add_argument(
+        "--every", type=int, default=1, help="select every Nth saved frame, always include first and last"
+    )
+    frame.add_argument("--csv", action="store_true", help="also export per-frame cell values")
+    target = frame.add_mutually_exclusive_group(required=True)
+    target.add_argument(
+        "--output", type=Path, help="new folder for a local slider, images, CSVs and manifest"
+    )
+    target.add_argument(
+        "--verify", type=Path, help="rebuild and compare using the same sources and selectors"
+    )
+    frame.add_argument("--frames-sha256", help="trusted digest of frames.json for --verify")
+    frame.add_argument("--strict", action="store_true", help="exit 1 for findings requiring review")
     history = subs.add_parser(
         "history", help="sample named faces over a replayed archive or ordered CFF pairs"
     )
-    history.add_argument("archive", type=Path, nargs="?", help="verified existing-Case archive")
-    history.add_argument(
-        "--pair",
-        type=Path,
-        nargs=2,
-        metavar=("CASE", "DATA"),
-        action="append",
-        help="ordered CFF pair, repeat for every saved time instead of an archive",
-    )
-    history.add_argument("--manifest-sha256", help="trusted SHA-256 of the archive manifest")
-    history.add_argument(
-        "--allow-renamed-pair",
-        action="store_true",
-        help="confirm that renamed --pair inputs belong together",
-    )
+    _sequence_inputs(history)
     _history_selectors(history, required=True)
     history.add_argument(
         "--plots", action="store_true", help="save multi-zone comparison charts for each requested field"
@@ -442,6 +493,10 @@ def invoke(args, *, on_run=None):
         from .slices import run as export_slices
 
         return export_slices(args)
+    if action == "frames":
+        from .frames import run as export_frames
+
+        return export_frames(args)
     if action == "history":
         from .history import run as sample_history
 

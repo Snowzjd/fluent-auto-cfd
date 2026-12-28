@@ -206,19 +206,13 @@ def _select(s, metric):
     return key, s["stats"][key]
 
 
-def _read(frame, selection, lock, allow_renamed, cases, reused):
+def _snapshot(frame, lock, allow_renamed, cases, reused, read):
     case, data, pinned, label = frame
     try:
         # Replay validates archive geometry. For raw series a single fixed mesh
         # sometimes serves many saves. Only reuse it within this immutable batch.
         prior = cases.get(case) if pinned is None else None
-        result = probe.query(
-            case,
-            data,
-            strict=pinned is None and prior is None,
-            allow_renamed=allow_renamed,
-            **{k: selection[k] for k in ("zones", "fields", "phase", "source")},
-        )
+        result = read(case, data, strict=pinned is None and prior is None, allow_renamed=allow_renamed)
         if pinned:
             csha, dsha = signature(case, pinned[0]), signature(data, pinned[1])
             fingerprint = lock
@@ -245,6 +239,15 @@ def _read(frame, selection, lock, allow_renamed, cases, reused):
         )
     except (ValueError, KeyError, OSError) as exc:
         raise ValueError(f"{label}: {exc}") from exc
+
+
+def _read(frame, selection, lock, allow_renamed, cases, reused):
+    def reader(case, data, **opts):
+        return probe.query(
+            case, data, **opts, **{k: selection[k] for k in ("zones", "fields", "phase", "source")}
+        )
+
+    return _snapshot(frame, lock, allow_renamed, cases, reused, reader)
 
 
 def _row(frame, clock, item, metric, value):
