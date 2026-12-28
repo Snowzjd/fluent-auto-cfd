@@ -234,3 +234,59 @@ def test_dispatch_propagates_review_and_bound_digest_without_solving(tmp_path, m
     (tmp_path / "case-manifest.json").write_text("{}")
     with pytest.raises(ValueError, match="inside"):
         workbook.run(run_data(), parse(tmp_path / "nested"))
+
+
+def test_physical_clock_stride_anchors_at_restart_and_keeps_overshoot_once(tmp_path):
+    checked = run_data()
+    parts = checked["parts"]
+    parts[0]["initial"]["time_s"] = 0.1
+    parts[1]["initial"]["time_s"] = 0.3
+    rows = [r for p in parts for r in p["records"]]
+    for r, at, dt in zip(rows, [0.21, 0.3, 0.76, 0.9, 0.91], [0.11, 0.09, 0.46, 0.14, 0.01], strict=True):
+        r.update(time_s=at, dt=dt)
+    rows[0]["residual_max_ratio"] = 6.0
+    out = tmp_path / "timed"
+
+    def options(check=False, interval="0.2"):
+        return parser().parse_args(
+            [
+                "case",
+                "workbook",
+                "run",
+                "--every-seconds",
+                interval,
+                "--verify" if check else "--output",
+                str(out),
+            ]
+        )
+
+    rec = workbook.run(checked, options())
+    assert rec["axis"] == "time_s" and rec["every_seconds"] == 0.2 and rec["every"] is None
+    monitors = page(out, 2)[2:]
+    assert [r["B"] for r in monitors] == pytest.approx([0.3, 0.76, 0.9, 0.91])
+    assert [r["C"] for r in monitors] == pytest.approx([0.09, 0.46, 0.14, 0.01])
+    assert [r["A"] for r in page(out, 4)[2:]] == [42, 43, 44, 45]
+    assert "1 个监测点超过目标" in str(page(out, 1))
+    assert workbook.run(checked, options(True))["verified"]
+    with pytest.raises(ValueError, match="reproduced"):
+        workbook.run(checked, options(True, "0.3"))
+
+
+@pytest.mark.parametrize(
+    ("mode", "seconds"),
+    [("steady", 0.1), ("transient", 0), ("transient", float("inf")), ("transient", float("nan"))],
+)
+def test_clock_stride_does_not_invent_time_or_allow_invalid_intervals(tmp_path, mode, seconds):
+    out = tmp_path / "invalid"
+    args = parser().parse_args(
+        ["case", "workbook", "run", "--every-seconds", str(seconds), "--output", str(out)]
+    )
+    with pytest.raises(ValueError, match="every-seconds"):
+        workbook.run(run_data(mode), args)
+    assert not out.exists()
+
+
+def test_clock_sampling_validates_all_records_even_skipped_samples():
+    parts = [{"initial": {"time_s": 0.1}, "records": [{"time_s": 0.11}, {"time_s": 0.11}]}]
+    with pytest.raises(ValueError, match="Repeated"):
+        list(workbook._sample_by_time(parts, 0.8))

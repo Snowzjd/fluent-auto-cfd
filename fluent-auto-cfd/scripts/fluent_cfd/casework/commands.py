@@ -87,6 +87,49 @@ def _numerics(cmd):
     cmd.add_argument("--stall-timeout", dest="stall_s", type=float, default=600)
 
 
+def _sample_args(cmd):
+    stride = cmd.add_mutually_exclusive_group()
+    stride.add_argument(
+        "--every", type=int, default=1, help="physical steps or steady iterations per workbook sample"
+    )
+    stride.add_argument(
+        "--every-seconds", type=float, help="transient workbook interval in seconds, relative to restart"
+    )
+
+
+def _figure_args(cmd):
+    cmd.add_argument("--dpi", type=int, help="PNG and raster density, 96 to 600 (default 160)")
+    cmd.add_argument(
+        "--figure-format",
+        "--format",
+        dest="formats",
+        choices=("svg", "pdf"),
+        action="append",
+        default=[],
+        help="also save SVG or PDF alongside each PNG, repeatable",
+    )
+
+
+def _history_selectors(cmd, *, required):
+    cmd.add_argument(
+        "--saved-only", action="store_true", help="omit initial field from a verified face history"
+    )
+    cmd.add_argument(
+        "--zone", action="append", required=required, default=[], help="face zone name, repeatable"
+    )
+    cmd.add_argument(
+        "--field", action="append", required=required, default=[], help="field key from probe, repeatable"
+    )
+    cmd.add_argument("--source", choices=("native", "c0", "c1"), default="native")
+    cmd.add_argument("--phase", default="phase-1", help="phase-N or an available phase alias")
+    cmd.add_argument(
+        "--metric",
+        default="auto",
+        choices=("auto", "surface", "mass", "positive-mass", "negative-mass", "sum", "min", "max"),
+        help="trend metric, auto sums integrated rates or averages by face area/length",
+    )
+
+
 def register(actions):
     app = actions.add_parser("case", help="inspect or solve a protected existing Fluent Case")
     subs = app.add_subparsers(dest="case_action", required=True)
@@ -99,6 +142,7 @@ def register(actions):
     log.add_argument(
         "--plots", action="store_true", help="include residual plots for the latest continuous window"
     )
+    _figure_args(log)
     probe = subs.add_parser(
         "probe", help="look up metadata, named faces or selected surface statistics without starting Fluent"
     )
@@ -132,6 +176,53 @@ def register(actions):
         action="store_true",
         help="face-values.csv with one row per face, one column per field",
     )
+    plane = subs.add_parser("slice", help="inspect CFF cell fields or render native 2-D and 3-D sections")
+    _source(plane)
+    _figure_args(plane)
+    plane.add_argument(
+        "--list-fields",
+        action="store_true",
+        help="list fields by phase and cell zone without loading geometry",
+    )
+    plane.add_argument("--field", action="append", help="cell quantity from --list-fields, repeatable")
+    plane.add_argument("--zone", action="append", help="cell zone name, repeatable")
+    plane.add_argument("--phase", help="phase-N or a listed phase alias, default phase-1")
+    plane.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
+    location = plane.add_mutually_exclusive_group()
+    location.add_argument(
+        "--fraction",
+        type=float,
+        action="append",
+        help="3-D plane between 0 and 1 of the full mesh extent, repeatable",
+    )
+    location.add_argument(
+        "--position-m",
+        type=float,
+        action="append",
+        help="absolute plane position in metres on a specified axis, repeatable",
+    )
+    plane.add_argument("--streamlines", action="store_true", help="render projected velocity streamlines")
+    plane.add_argument(
+        "--range",
+        nargs=2,
+        type=float,
+        dest="limits",
+        metavar=("LOW", "HIGH"),
+        help="fixed color limits for one quantity",
+    )
+    plane.add_argument(
+        "--csv",
+        action="store_true",
+        help="save per-polygon centroids, areas, native cell IDs and selected values",
+    )
+    plane.add_argument(
+        "--no-plots", action="store_false", dest="plots", help="prepare only tables and summaries"
+    )
+    target = plane.add_mutually_exclusive_group()
+    target.add_argument("--output", type=Path, help="new report directory")
+    target.add_argument("--verify", type=Path, help="regenerate a report using the same pair and selectors")
+    plane.add_argument("--slice-sha256", help="trusted SHA-256 of slice.json for --verify")
+    plane.add_argument("--strict", action="store_true", help="return 1 for findings requiring review")
     history = subs.add_parser(
         "history", help="sample named faces over a replayed archive or ordered CFF pairs"
     )
@@ -150,19 +241,11 @@ def register(actions):
         action="store_true",
         help="confirm that renamed --pair inputs belong together",
     )
+    _history_selectors(history, required=True)
     history.add_argument(
-        "--saved-only", action="store_true", help="omit initial field from a verified archive"
+        "--plots", action="store_true", help="save multi-zone comparison charts for each requested field"
     )
-    history.add_argument("--zone", action="append", required=True, help="face zone name, repeatable")
-    history.add_argument("--field", action="append", required=True, help="field key from probe, repeatable")
-    history.add_argument("--source", choices=("native", "c0", "c1"), default="native")
-    history.add_argument("--phase", default="phase-1", help="phase-N or an available phase alias")
-    history.add_argument(
-        "--metric",
-        default="auto",
-        choices=("auto", "surface", "mass", "positive-mass", "negative-mass", "sum", "min", "max"),
-        help="trend metric, auto sums integrated rates or averages by face area/length",
-    )
+    _figure_args(history)
     target = history.add_mutually_exclusive_group(required=True)
     target.add_argument("--output", type=Path, help="fresh directory for CSV, HTML and manifest")
     target.add_argument(
@@ -170,6 +253,32 @@ def register(actions):
     )
     history.add_argument("--history-sha256", help="trusted SHA-256 of history.json for --verify")
     history.add_argument("--strict", action="store_true", help="exit 1 on review status or missing values")
+    review = subs.add_parser(
+        "review", help="replay once for a report, Excel workbook and optional face histories"
+    )
+    review.add_argument("directory", type=Path, help="existing-Case run archive")
+    review.add_argument("--manifest-sha256", help="trusted case-manifest.json digest")
+    target = review.add_mutually_exclusive_group(required=True)
+    target.add_argument("--output", type=Path, help="new combined review folder")
+    target.add_argument(
+        "--verify", type=Path, help="verify an existing review using its recorded selection"
+    )
+    review.add_argument("--review-sha256", help="trusted review.json digest for --verify")
+    review.add_argument(
+        "--regenerate-plots", action="store_true", help="reproduce report images too during --verify"
+    )
+    review.add_argument(
+        "--strict", action="store_true", help="exit 1 for pause, review or incomplete observations"
+    )
+    _sample_args(review)
+    _history_selectors(review, required=False)
+    _figure_args(review)
+    review.add_argument(
+        "--no-plots", action="store_false", dest="plots", help="omit the report and history plot files"
+    )
+    review.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
+    review.add_argument("--fraction", type=float, default=0.503)
+    review.add_argument("--cell-csv", action="store_true")
     step = subs.add_parser(
         "step-compare", help="replay and compare two transient Case archives at a common physical time"
     )
@@ -186,6 +295,11 @@ def register(actions):
         "verify-report", help="audit an offline report and optionally replay its source"
     )
     verify.add_argument("directory", type=Path)
+    verify.add_argument(
+        "--regenerate-plots",
+        action="store_true",
+        help="reproduce plot bytes with the original --archive and the same plotting environment",
+    )
     verify.add_argument("--report-sha256", help="trusted SHA-256 of report-manifest.json")
     verify.add_argument("--archive", type=Path, help="original Case archive to recompute all report tables")
     verify.add_argument("--manifest-sha256", help="trusted SHA-256 of case-manifest.json")
@@ -262,17 +376,18 @@ def register(actions):
             cmd.add_argument("--cores", type=cores, help="positive count, or auto for this host")
             cmd.add_argument("--trust-archived-udf", action="store_true")
         if name == "workbook":
-            cmd.add_argument(
-                "--every", type=int, default=1, help="physical steps or steady iterations per sample"
-            )
+            _sample_args(cmd)
             target = cmd.add_mutually_exclusive_group(required=True)
             target.add_argument(
                 "--output", type=Path, help="new directory for monitors.xlsx and workbook.json"
             )
-            target.add_argument("--verify", type=Path, help="rebuild with the same archive and --every")
+            target.add_argument(
+                "--verify", type=Path, help="rebuild with the same archive and sampling interval"
+            )
             cmd.add_argument("--workbook-sha256", help="trusted SHA-256 of workbook.json for --verify")
             cmd.add_argument("--strict", action="store_true", help="exit 1 if the source needs review")
         if name == "report":
+            _figure_args(cmd)
             cmd.add_argument("--plots", action="store_true", help="render residual, monitor and field PNGs")
             cmd.add_argument("--axis", choices=("auto", "x", "y", "z"), default="auto")
             cmd.add_argument("--fraction", type=float, default=0.503)
@@ -284,7 +399,15 @@ def invoke(args, *, on_run=None):
     if action == "log":
         from .logscan import scan
 
-        return scan(args.path, tail_mib=args.tail_mib, full=args.full, output=args.output, plots=args.plots)
+        return scan(
+            args.path,
+            tail_mib=args.tail_mib,
+            full=args.full,
+            output=args.output,
+            plots=args.plots,
+            dpi=args.dpi,
+            formats=args.formats,
+        )
     if action == "probe":
         from .probe import query
 
@@ -304,6 +427,10 @@ def invoke(args, *, on_run=None):
             sha256_data=args.sha256_data,
             allow_renamed=args.allow_renamed_pair,
         )
+    if action == "slice":
+        from .slices import run as export_slices
+
+        return export_slices(args)
     if action == "history":
         from .history import run as sample_history
 
@@ -335,6 +462,7 @@ def invoke(args, *, on_run=None):
             expected=args.report_sha256,
             archive=args.archive,
             case_expected=args.manifest_sha256,
+            regenerate_plots=args.regenerate_plots,
         )
     if action in ("status", "diagnose"):
         from . import support
@@ -420,6 +548,10 @@ def invoke(args, *, on_run=None):
         return resume(
             checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf
         )
+    if action == "review":
+        from .review import run as review_archive
+
+        return review_archive(checked, args)
     if action == "workbook":
         from .workbook import run as export_workbook
 
@@ -434,5 +566,7 @@ def invoke(args, *, on_run=None):
             axis=args.axis,
             fraction=args.fraction,
             cell_csv=args.cell_csv,
+            dpi=args.dpi,
+            formats=args.formats,
         )
     return checked["receipt"]

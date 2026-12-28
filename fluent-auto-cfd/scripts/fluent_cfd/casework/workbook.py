@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from fractions import Fraction
 from itertools import chain, islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -199,6 +200,35 @@ def _sample(parts, axis, every):
         yield last
 
 
+def _sample_by_time(parts, seconds):
+    """Use thresholds start + n*period on the actual accepted time axis.
+
+    Work with the decimal form of saved times, so 0.3 - 0.1 reaches a
+    0.2-second threshold. The next mark is anchored at the restart rather
+    than at an overshooting sample. Never invent a row or repeat a point.
+    """
+    start = previous = parts[0]["initial"]["time_s"]
+    if not math.isfinite(start) or start < 0:
+        raise ValueError("Invalid initial flow time")
+    origin, period = Fraction(str(start)), Fraction(str(seconds))
+    target = origin + period
+    last = None
+    for part in parts:
+        for record in part["records"]:
+            value = record["time_s"]
+            if not math.isfinite(value) or value <= previous:
+                raise ValueError("Repeated or reversed monitor time")
+            previous = value
+            last = record
+            current = Fraction(str(value))
+            if current >= target:
+                yield record
+                target = origin + ((current - origin) // period + 1) * period
+                last = None
+    if last is not None:
+        yield last
+
+
 _ZONE_FIELDS = {
     "mass_kg_s": "质量流量 (kg/s)",
     "heat_w": "热流量 (W)",
@@ -234,8 +264,13 @@ def _tables(checked, every, meta):
     fields = [k for k in _ZONE_FIELDS if k in names]
     label = "物理步" if transient else "迭代"
 
+    seconds = meta.get("every_seconds")
+    # All sheets use exactly the same selected record references. Keep the
+    # full source records for extrema and threshold counts in the overview.
+    by_time = tuple(_sample_by_time(parts, seconds)) if seconds is not None else None
+
     def samples():
-        return _sample(parts, axis, every)
+        return iter(by_time) if by_time is not None else _sample(parts, axis, every)
 
     def stamps(r):
         return [r["step"], r["time_s"], r["dt"], r["iteration"]] if transient else [r["iteration"]]
@@ -248,7 +283,11 @@ def _tables(checked, every, meta):
         ["复核提示", receipt.get("review") or "请结合物理量、残差和守恒收支判断结果。归档检查只验证记录。"],
         [
             "采样规则",
-            f"从{label}号 {initial[axis]} 起，每 {every} {label}取一条。取达到间隔的首个实测点，保留末点。",
+            (
+                f"从 {initial['time_s']:.12g} s 起，每 {seconds:.12g} s 取达到该时刻的首个实测点。跨越多个间隔只取一次，保留末点。"
+                if seconds is not None
+                else f"从{label}号 {initial[axis]} 起，每 {every} {label}取一条。取达到间隔的首个实测点，保留末点。"
+            ),
         ],
         [
             "记录覆盖",
@@ -329,19 +368,27 @@ def _tables(checked, every, meta):
     )
 
 
-def _render(checked, every, path):
+def _render(checked, every, path, *, seconds=None):
     if type(every) is not int or every < 1:
         raise ValueError("--every must be a positive integer")
     receipt = checked["receipt"]
     mode = checked["bundle"]["plan"]["mode"]
+    if seconds is not None and (
+        mode != "transient"
+        or type(seconds) not in (float, int)
+        or not math.isfinite(seconds)
+        or seconds <= 0
+    ):
+        raise ValueError("--every-seconds requires a finite positive interval and a transient archive")
     sheets = {}
     meta = {
         "schema": SCHEMA,
         "manifest_sha256": receipt["manifest_sha256"],
         "source_status": receipt["status"],
         "mode": mode,
-        "every": every,
-        "axis": "step" if mode == "transient" else "iteration",
+        "every": every if seconds is None else None,
+        "axis": "time_s" if seconds is not None else "step" if mode == "transient" else "iteration",
+        **({"every_seconds": seconds} if seconds is not None else {}),
         "rows": sheets,
     }
     with ZipFile(path, "x") as archive:
@@ -371,7 +418,7 @@ def run(checked, args):
         original = read_json(manifest, limit=1024**2)
         signature(bound(root, FILE), original["xlsx_sha256"])
         with TemporaryDirectory(prefix="cfd-sheet-") as tmp:
-            meta = _render(checked, args.every, Path(tmp) / FILE)
+            meta = _render(checked, args.every, Path(tmp) / FILE, seconds=args.every_seconds)
         if canonical(original) != canonical(meta):
             raise ValueError("Workbook cannot be reproduced with this archive and interval")
         signature(manifest, digest)
@@ -381,7 +428,7 @@ def run(checked, args):
         try:
             with TemporaryDirectory(prefix=".export-", dir=root) as tmp:
                 stage = Path(tmp)
-                meta = _render(checked, args.every, stage / FILE)
+                meta = _render(checked, args.every, stage / FILE, seconds=args.every_seconds)
                 document(stage / RECEIPT, meta)
                 for key in (FILE, RECEIPT):
                     (stage / key).rename(root / key)

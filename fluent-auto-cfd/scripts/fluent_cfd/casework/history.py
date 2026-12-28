@@ -5,13 +5,23 @@ from __future__ import annotations
 import csv
 import math
 from array import array
+from contextlib import ExitStack
 from html import escape
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..results import document
 from . import probe
-from .storage import bound, canonical, directory, fresh, identity, read_json, signature
+from .figure_export import export_options, settings
+from .storage import (
+    bound,
+    canonical,
+    directory,
+    identity,
+    read_json,
+    signature,
+    staged_output,
+)
 
 SCHEMA = "fluent-face-history/v1"
 METRICS = {
@@ -93,12 +103,18 @@ _COLUMNS = (
 )
 
 
-def _archive(path, expected, saved_only):
+def _archive(path, expected, saved_only, checked=None):
     # Replay the original controls before choosing checkpoints. File names are
     # constructed from the validated sequence, never by globbing a live folder.
     from .replay import replay
 
-    run = replay(path, expected=expected)
+    run = replay(path, expected=expected) if checked is None else checked
+    if checked is not None and (
+        run["root"] != Path(path).resolve()
+        or expected
+        and run["receipt"]["manifest_sha256"] != expected.lower()
+    ):
+        raise ValueError("Replayed archive does not match history source")
     receipt = run["receipt"]
     manifest = run["manifest"]
     accepted = [entry["name"] for entry in manifest["attempts"] if entry["verdict"] == "saved"]
@@ -129,13 +145,13 @@ def _archive(path, expected, saved_only):
     return frames, meta, {k: manifest[k] for k in _IDENTITY}
 
 
-def _inputs(args):
+def _inputs(args, checked=None):
     if bool(args.archive) == bool(args.pair):
         raise ValueError("Supply one verified archive or repeat --pair CASE DATA for ordered snapshots")
     if args.archive:
         if args.allow_renamed_pair:
             raise ValueError("Archive pair identity is bound by replay, omit --allow-renamed-pair")
-        return _archive(args.archive, args.manifest_sha256, args.saved_only)
+        return _archive(args.archive, args.manifest_sha256, args.saved_only, checked)
     if args.manifest_sha256 or args.saved_only:
         raise ValueError("--manifest-sha256 and --saved-only are archive options")
     if len(args.pair) < 2:
@@ -269,7 +285,53 @@ def _series(item, metric):
     }
 
 
-def _collect(args, stage):
+def _figures(stage, meta, points):
+    from .trends import _pages
+
+    transient = meta["axis"] == "time_s"
+    ticks = [f[meta["axis"]] for f in meta["frames"]]
+    groups = {}
+    for info, values in zip(meta["series"], points, strict=True):
+        key = tuple(info[k] for k in ("field", "unit", "metric", "phase", "source"))
+        # Keep native IDs in every legend so changing fonts or long zone names
+        # cannot make equally named traces appear to be interchangeable.
+        name = f"{info['zone_id']}  {info['zone']}"
+        groups.setdefault(key, {})[name] = values
+    images = []
+    for i, ((field, unit, metric, phase, source), values) in enumerate(groups.items(), 1):
+        caption = field.replace("_", " ").capitalize()
+        kind = {"native": "native face", "c0": "C0 cell", "c1": "C1 cell"}[source]
+        basis = {
+            "mass_weighted_mean": "absolute mass-flow weighted mean",
+            "positive_mass_weighted_mean": "positive mass-flow weighted mean",
+            "negative_mass_weighted_mean": "negative mass-flow weighted mean",
+            "sum": "sum of face rates",
+        }.get(metric, metric.replace("_", " "))
+        note = f"{phase}   |   {kind}   |   {basis}. Lines connect saved samples only."
+        if field == "pressure":
+            caption = "Static gauge pressure"
+        if field == "vof":
+            caption = "Volume fraction"
+        if field == "temperature":
+            caption = "Static temperature"
+        images.extend(
+            _pages(
+                stage,
+                f"history-{i:03d}-{field}",
+                caption,
+                note,
+                ticks,
+                values,
+                xlabel="Physical time [s]" if transient else "Solver iteration",
+                ylabel=unit,
+                contiguous=False,
+            )
+        )
+    return images
+
+
+def _collect(args, stage, checked=None):
+    publication = settings(args.plots, args.dpi, args.formats)
     zones = list(dict.fromkeys(args.zone))
     fields = list(dict.fromkeys(args.field))
     selection = {
@@ -279,7 +341,7 @@ def _collect(args, stage):
         "source": args.source,
         "metric": args.metric,
     }
-    frames, source, lock = _inputs(args)
+    frames, source, lock = _inputs(args, checked)
     before = {p: probe._stamp(p) for c, d, _, _ in frames for p in (c, d)}
     cases, reused = {}, set()
     columns = []
@@ -347,8 +409,12 @@ def _collect(args, stage):
             "Input agreement does not prove common restart lineage, convergence or physical accuracy.",
         ],
     }
+    if publication:
+        meta["figure_export"] = publication
+        with export_options(**publication):
+            meta["images"] = _figures(stage, meta, points)
     _html(stage / "index.html", meta, points)
-    meta["files"] = {name: signature(stage / name) for name in _PRODUCTS}
+    meta["files"] = {p.name: signature(p) for p in sorted(stage.iterdir())}
     document(stage / "history.json", meta)
     return meta
 
@@ -469,6 +535,17 @@ td,th{padding:5px;white-space:nowrap;border-bottom:1px solid #dde8ec}th{backgrou
         out.write(
             "边界质量流量正向为流入，负向为流出。内部面与热流沿用文件方向。质量加权使用同相流量。</p></header><section>"
         )
+        if "images" in meta:
+            out.write('<article style="grid-column:1/-1"><h2>同一物理量的面区对比</h2>')
+            for name in meta["images"]:
+                links = "　".join(
+                    f'<a href="{name[:-3]}{ext}" download>{ext.upper()}</a>'
+                    for ext in ["png", *meta["figure_export"]["formats"]]
+                )
+                out.write(
+                    f'<p>{links}</p><a href="{name}"><img style="width:100%" src="{name}" loading="lazy" alt="面区对比"></a>'
+                )
+            out.write("</article>")
         for info, values in zip(meta["series"], points, strict=True):
             name = escape(info["zone"])
             label = _LABELS[info["metric"]]
@@ -489,46 +566,40 @@ td,th{padding:5px;white-space:nowrap;border-bottom:1px solid #dde8ec}th{backgrou
         out.write("</section></main></html>\n")
 
 
-def run(args):
+def run(args, *, checked=None):
     """Rebuild the same report on verification. Never follow an input path from the report."""
     checking = args.verify is not None
     if args.history_sha256 and not checking:
         raise ValueError("--history-sha256 requires --verify")
-    if checking:
-        root = directory(args.verify.resolve())
-        if {p.name for p in root.iterdir()} != {*_PRODUCTS, "history.json"}:
-            raise ValueError("Unexpected or missing history artifact")
-        manifest = bound(root, "history.json")
-        digest = signature(manifest, args.history_sha256)
-        original = read_json(manifest)
-        if original.get("schema") != SCHEMA:
-            raise ValueError("Expected a face-history report")
-        for key in _PRODUCTS:
-            signature(bound(root, key), original["files"][key])
-    else:
-        if args.output.exists() or args.output.is_symlink():
-            raise ValueError("Choose a new output directory")
-        if args.archive and args.output.resolve().is_relative_to(args.archive.resolve()):
-            raise ValueError("Do not write inside a run archive")
-        root = fresh(args.output)
-    try:
-        with TemporaryDirectory(prefix=".sampling-", dir=None if checking else root) as work:
-            stage = Path(work)
-            meta = _collect(args, stage)
-            if checking:
-                if canonical(meta) != canonical(original):
-                    raise ValueError("History cannot be reproduced from these inputs and selectors")
-                for key in _PRODUCTS:
-                    signature(bound(root, key), meta["files"][key])
-                signature(manifest, digest)
-            else:
-                for key in (*_PRODUCTS, "history.json"):
-                    (stage / key).rename(root / key)
-                digest = signature(root / "history.json")
-    except Exception:
-        if not checking and not any(root.iterdir()):
-            root.rmdir()
-        raise
+    with ExitStack() as stack:
+        if checking:
+            root = directory(args.verify.resolve())
+            manifest = bound(root, "history.json")
+            digest = signature(manifest, args.history_sha256)
+            original = read_json(manifest)
+            if original.get("schema") != SCHEMA:
+                raise ValueError("Expected a face-history report")
+            if not isinstance(original.get("files"), dict) or not set(_PRODUCTS) <= set(original["files"]):
+                raise ValueError("Unexpected or missing history artifact")
+            if {p.name for p in root.iterdir()} != {*original["files"], "history.json"}:
+                raise ValueError("Unexpected or missing history artifact")
+            for key in _PRODUCTS:
+                signature(bound(root, key), original["files"][key])
+            stage = Path(stack.enter_context(TemporaryDirectory(prefix="cfd-history-")))
+        else:
+            if args.archive and args.output.resolve().is_relative_to(args.archive.resolve()):
+                raise ValueError("Do not write inside a run archive")
+            root = args.output.resolve()
+            stage = stack.enter_context(staged_output(args.output, "history.json"))
+        meta = _collect(args, stage, checked)
+        if checking:
+            if canonical(meta) != canonical(original):
+                raise ValueError("History cannot be reproduced from these inputs and selectors")
+            for key, sha in meta["files"].items():
+                signature(bound(root, key), sha)
+            signature(manifest, digest)
+        else:
+            digest = signature(stage / "history.json")
     return {
         "status": meta["status"],
         "source_status": meta["source"]["status"],
@@ -538,6 +609,7 @@ def run(args):
         "axis": meta["axis"],
         "missing_values": meta["missing_values"],
         "history_sha256": digest,
+        **({"images": meta["images"]} if "images" in meta else {}),
         "output": str(root),
         "verified": checking,
         "integrity": "pinned" if args.history_sha256 else "self_consistency",

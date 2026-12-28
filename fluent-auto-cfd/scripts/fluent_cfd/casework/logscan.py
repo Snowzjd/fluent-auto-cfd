@@ -9,10 +9,10 @@ import re
 from collections import Counter, deque
 from contextlib import ExitStack
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from ..results import document
-from .storage import fresh, regular, signature
+from .figure_export import export_options, settings
+from .storage import regular, signature, staged_output
 from .support import diagnostic_rules
 
 _HEADER = re.compile(r"^iter\s+(.+?)\s+time/iter$", re.I)
@@ -109,7 +109,7 @@ def _plots(folder, rows):
         _line_plot(
             folder / f"residuals-{i // 8 + 1:02d}.png",
             "Observed Fluent residuals",
-            f"Last {len(rows)} printed rows in one segment. No convergence verdict. Zero is shown at the plot floor.",
+            f"Last {len(rows)} printed rows in one segment. No convergence verdict.",
             index,
             values,
             xlabel="Printed iteration",
@@ -279,7 +279,8 @@ def _reduce(lines, folder, plots):
     }
 
 
-def scan(path: Path, *, tail_mib=None, full=False, output=None, plots=False):
+def scan(path: Path, *, tail_mib=None, full=False, output=None, plots=False, dpi=None, formats=()):
+    publication = settings(plots, dpi, formats)
     if tail_mib is not None and (type(tail_mib) is not int or tail_mib <= 0 or full):
         raise ValueError("Choose a positive --tail-mib or --full")
     if plots and not output:
@@ -291,8 +292,10 @@ def scan(path: Path, *, tail_mib=None, full=False, output=None, plots=False):
     with ExitStack() as stack:
         root = stage = None
         if output is not None:
-            root = fresh(output)
-            stage = Path(stack.enter_context(TemporaryDirectory(prefix=".writing-", dir=root)))
+            root = Path(output).resolve()
+            stage = stack.enter_context(staged_output(output, "log.json"))
+        if publication:
+            stack.enter_context(export_options(**publication))
         summary = _reduce(lines, stage, plots)
         end = path.stat()
         if (
@@ -316,10 +319,10 @@ def scan(path: Path, *, tail_mib=None, full=False, output=None, plots=False):
             ],
         }
         if stage:
+            if publication:
+                result["figure_export"] = publication
             items = sorted(stage.iterdir())
             result["exports"] = {p.name: signature(p) for p in items}
             document(stage / "log.json", result)
-            for p in [*items, stage / "log.json"]:
-                p.rename(root / p.name)
-            result["saved"] = {"directory": str(root), "sha256": signature(root / "log.json")}
+            result["saved"] = {"directory": str(root), "sha256": signature(stage / "log.json")}
     return result

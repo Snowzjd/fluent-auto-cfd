@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from html import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -18,7 +19,10 @@ from . import lee_audit, phase_audit
 from .analysis import analyze, net_quality, pressure_drop
 from .caseio import case_info, open_ports
 from .fields import fields
-from .storage import bound, canonical, directory, fresh, read_json, signature
+from .figure_export import ExportError, export_options, settings
+from .storage import bound, canonical, directory, read_json, signature, staged_output
+
+_MAX_ITEMS = 4096
 
 
 def _atom(x):
@@ -52,83 +56,97 @@ def _stream(root, name, verify):
             raise ValueError(f"Recomputed table differs from report: {name}")
 
 
-def _csv(root, name, rows, verify=None):
-    headers = list(dict.fromkeys(k for row in rows for k in row))
+def _csv(root, name, rows, verify=None, *, headers=None):
+    if headers is None:
+        headers = list(dict.fromkeys(k for row in rows for k in row))
     with _stream(root, name, verify) as writer:
         writer.writerow([_atom(k) for k in headers])
         for row in rows:
             writer.writerow([_atom(row.get(k)) for k in headers])
 
 
+_TIME = ("iteration", "step", "time_s")
+_MONITORS = (*_TIME, "dt", "inner_iterations", "native_converged", "residual_max_ratio", "courant_max")
+_PORTS = ("mass_kg_s", "heat_w", "liquid_kg_s", "vapor_kg_s", "pressure_pa", "temperature_k")
+_PHASE_T = ("liquid_temperature_k", "vapor_temperature_k")
+
+
+def _monitor(r, part, info, steady):
+    row = {k: r[k] for k in _MONITORS}
+    if "pseudo_scale" in part["controls"]:
+        # A stored physical time step printed by steady Fluent is not an
+        # advancement of the physical clock.
+        row["dt"] = None
+        row["pseudo_scale"] = part["controls"]["pseudo_scale"]
+    row["net_mass_kg_s"] = r["mass_kg_s"]["Net"]
+    row["steady_mass_fraction_error"] = r["net_fraction"] if steady else None
+    row["net_heat_w"] = r.get("heat_w", {}).get("Net")
+    row["inlet_outlet_dp_pa"] = pressure_drop(r, info)
+    row["outlet_net_vapor_mass_fraction"] = net_quality(r, info)
+    return row
+
+
+def _fluxes(part, zones, *, columns_only=False):
+    # Only final records can contain new wall diagnostics. For other records
+    # each column layout depends solely on whether phase temperatures exist.
+    seen = set()
+    records = part["records"]
+    walls = part.get("fields", {}).get("rpi_walls", {})
+    for r in records:
+        final = r is records[-1]
+        phase_t = "liquid_temperature_k" in r
+        if columns_only and not final and phase_t in seen:
+            continue
+        names = (*_PORTS, *_PHASE_T) if phase_t else _PORTS
+        for z in zones:
+            name = z["name"]
+            if name not in r["mass_kg_s"]:
+                continue
+            yield {
+                "iteration": r["iteration"],
+                "step": r["step"],
+                "time_s": r["time_s"],
+                "zone_id": z["id"],
+                "zone_type": z["kind"],
+                "zone": name,
+                **(walls.get(name, {}) if final else {}),
+                **{k: r.get(k, {}).get(name) for k in names},
+            }
+            if columns_only and not final:
+                seen.add(phase_t)
+                break
+
+
 def _tables(checked, analysis, root, verify=None):
+    """Write directly from the verified records, retaining first-appearance header order."""
     if "phase_audit" in analysis:
         phase_audit.tables(root, analysis["phase_audit"], verify)
     info = checked["bundle"]["source"]["case"]
-    rows = [r for part in checked["parts"] for r in part["rows"]]
+    parts = checked["parts"]
+    # A large transient archive may have many more solver rows than physical
+    # steps. Do not duplicate either table or materialize a row per port.
+    head = dict.fromkeys(_TIME)
+    for part in parts:
+        for r in part["rows"]:
+            head.update(dict.fromkeys(r["residuals"]))
+    residuals = ({k: r[k] for k in _TIME} | r["residuals"] for p in parts for r in p["rows"])
     _csv(
         root,
         "residuals.csv",
-        [{k: r[k] for k in ("iteration", "step", "time_s")} | r["residuals"] for r in rows],
+        residuals,
         verify,
+        headers=tuple(head) if any(p["rows"] for p in parts) else (),
     )
-    samples = []
-    fluxes = []
-    for part in checked["parts"]:
-        for r in part["records"]:
-            row = {
-                k: r[k]
-                for k in (
-                    "iteration",
-                    "step",
-                    "time_s",
-                    "dt",
-                    "inner_iterations",
-                    "native_converged",
-                    "residual_max_ratio",
-                    "courant_max",
-                )
-            }
-            if "pseudo_scale" in part["controls"]:
-                # Steady Fluent still prints a stored physical-time-step
-                # setting. It is not an advancement of the physical clock.
-                row["dt"] = None
-                row["pseudo_scale"] = part["controls"]["pseudo_scale"]
-            row["net_mass_kg_s"] = r["mass_kg_s"]["Net"]
-            row["steady_mass_fraction_error"] = r["net_fraction"] if analysis["mode"] == "steady" else None
-            row["net_heat_w"] = r.get("heat_w", {}).get("Net")
-            row["inlet_outlet_dp_pa"] = pressure_drop(r, info)
-            row["outlet_net_vapor_mass_fraction"] = net_quality(r, info)
-            samples.append(row)
-            for z in info["zones"]:
-                name = z["name"]
-                if name not in r["mass_kg_s"]:
-                    continue
-                fluxes.append(
-                    {
-                        "iteration": r["iteration"],
-                        "step": r["step"],
-                        "time_s": r["time_s"],
-                        "zone_id": z["id"],
-                        "zone_type": z["kind"],
-                        "zone": name,
-                        **(part.get("fields", {}).get("rpi_walls", {}).get(name, {})
-                           if r is part["records"][-1] else {}),
-                        **{
-                            k: r.get(k, {}).get(name)
-                            for k in (
-                                "mass_kg_s",
-                                "heat_w",
-                                "liquid_kg_s",
-                                "vapor_kg_s",
-                                "pressure_pa",
-                                "temperature_k",
-                                *(("liquid_temperature_k", "vapor_temperature_k") if "liquid_temperature_k" in r else ()),
-                            )
-                        },
-                    }
-                )
-    _csv(root, "monitors.csv", samples, verify)
-    _csv(root, "zone-fluxes.csv", fluxes, verify)
+    steady = analysis["mode"] == "steady"
+    samples = (_monitor(r, p, info, steady) for p in parts for r in p["records"])
+    columns = dict.fromkeys(
+        k for p in parts if p["records"] for k in _monitor(p["records"][0], p, info, steady)
+    )
+    _csv(root, "monitors.csv", samples, verify, headers=tuple(columns))
+    ports = info["zones"]
+    columns = dict.fromkeys(k for p in parts for row in _fluxes(p, ports, columns_only=True) for k in row)
+    fluxes = (row for p in parts for row in _fluxes(p, ports))
+    _csv(root, "zone-fluxes.csv", fluxes, verify, headers=tuple(columns))
     _csv(root, "checkpoints.csv", analysis["checkpoints"], verify)
     _csv(
         root,
@@ -174,7 +192,19 @@ def _table(headers, rows):
     )
 
 
-def _image(path):
+def _image(path, publication=None):
+    if publication:
+        formats = ["png", *publication["formats"]]
+        links = "　".join(f'<a href="{path.stem}.{ext}" download>{ext.upper()}</a>' for ext in formats)
+        # High-resolution assets can be very large. Keep the preview bounded
+        # and the original local file available at its requested resolution.
+        src = path.name
+        if publication["dpi"] <= 220 and path.stat().st_size <= 4 * 1024**2:
+            src = "data:image/png;base64," + b64encode(path.read_bytes()).decode("ascii")
+        return (
+            f"<figure><figcaption>{escape(path.stem)}　{links}</figcaption>"
+            f'<a href="{path.name}"><img loading="lazy" alt="{escape(path.stem)}" src="{src}"></a></figure>'
+        )
     encoded = b64encode(path.read_bytes()).decode("ascii")
     return f'<figure><img loading="lazy" alt="{escape(path.stem)}" src="data:image/png;base64,{encoded}"></figure>'
 
@@ -508,23 +538,38 @@ def _html(root, checked, a, images, notes):
             "<section><h2>末态 RPI 壁面热流 · W</h2>"
             + _table(
                 ["壁面", "液相", "淬冷", "蒸发", "汽相", "分项和减总量", "核对"],
-                [[name, wall.get("rpi_liquid_w"), wall.get("rpi_quenching_w"),
-                  wall.get("rpi_evaporation_w"), wall.get("rpi_vapor_w"),
-                  wall.get("rpi_sum_minus_report_w"),
-                  {"verified": "相符", "mismatch": "偏差超限", "unavailable": "缺项"}[wall["rpi_status"]]]
-                 for name, wall in walls.items()],
+                [
+                    [
+                        name,
+                        wall.get("rpi_liquid_w"),
+                        wall.get("rpi_quenching_w"),
+                        wall.get("rpi_evaporation_w"),
+                        wall.get("rpi_vapor_w"),
+                        wall.get("rpi_sum_minus_report_w"),
+                        {"verified": "相符", "mismatch": "偏差超限", "unavailable": "缺项"}[
+                            wall["rpi_status"]
+                        ],
+                    ]
+                    for name, wall in walls.items()
+                ],
             )
             + "<small>仅统计三维检查点。四项按原始壁面编号直接求和，与同一步 Fluent 壁面总热流核对。"
-              "分项缺失或不符时保留总量，请核对辐射等额外热传递。</small></section>"
+            "分项缺失或不符时保留总量，请核对辐射等额外热传递。</small></section>"
         )
     ports = open_ports(info)
     if ports:
         body.append(
             "<section><h2>末态端口</h2>"
             + _table(
-                ["区域", "质量流量 kg/s", "总热流 W", "静压 Pa",
-                 *(["液相静温 K", "汽相静温 K"] if "liquid_temperature_k" in last else ["静温 K"]),
-                 "液相 kg/s", "汽相 kg/s"],
+                [
+                    "区域",
+                    "质量流量 kg/s",
+                    "总热流 W",
+                    "静压 Pa",
+                    *(["液相静温 K", "汽相静温 K"] if "liquid_temperature_k" in last else ["静温 K"]),
+                    "液相 kg/s",
+                    "汽相 kg/s",
+                ],
                 [
                     [
                         z,
@@ -534,7 +579,11 @@ def _html(root, checked, a, images, notes):
                                 "mass_kg_s",
                                 "heat_w",
                                 "pressure_pa",
-                                *(("liquid_temperature_k", "vapor_temperature_k") if "liquid_temperature_k" in last else ("temperature_k",)),
+                                *(
+                                    ("liquid_temperature_k", "vapor_temperature_k")
+                                    if "liquid_temperature_k" in last
+                                    else ("temperature_k",)
+                                ),
                                 "liquid_kg_s",
                                 "vapor_kg_s",
                             )
@@ -561,7 +610,11 @@ def _html(root, checked, a, images, notes):
         body.append(
             "<p>三维截面按单元截交面着色。流线使用截面内投影速度与掩膜采样网格，只反映面内流动趋势。</p>"
         )
-        body.extend(_image(root / name) for name in images)
+        if pub := a.get("figure_export"):
+            body.append(
+                f"<p>点击图像查看原图。PNG 输出为 {pub['dpi']} dpi。请将图文件与本报告保存在同一目录。</p>"
+            )
+        body.extend(_image(root / name, pub) for name in images)
         body.append("</section>")
     body.append('<section id="evidence"><h2>归档核对</h2>')
     for label, k in (
@@ -594,51 +647,84 @@ def _html(root, checked, a, images, notes):
     return "\n".join(body)
 
 
-def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, cell_csv=False):
+def _draw_report(checked, root, axis, fraction, publication, *, cell_csv=False, verify=None):
+    """Use the identical data selection in both export and optional plot replay."""
+    images, notes = [], []
+    if publication or cell_csv:
+        folder = checked["root"] / checked["manifest"]["checkpoint"]
+        case = folder / "final.cas.h5"
+        info = case_info(case)
+        fluid, values = fields(case, folder / "final.dat.h5", info)
+        if cell_csv:
+            _cells(root, fluid, values, verify=verify)
+        if publication:
+            from . import graphics
+
+            with export_options(**publication):
+                images = graphics.series(checked, root)
+                try:
+                    spatial, issues = graphics.spatial(root, case, info, values, axis, fraction)
+                except ExportError:
+                    raise
+                except ValueError as exc:
+                    notes.append(f"未生成截面图，请核查切面位置和网格类型。{exc}")
+                else:
+                    images.extend(spatial)
+                    notes.extend(issues)
+    return images, notes
+
+
+def _figure_files(images, publication):
+    for name in images:
+        yield name
+        if publication:
+            for ext in publication["formats"]:
+                yield name[:-3] + ext
+
+
+def export(
+    checked, output: Path, *, plots=False, axis="auto", fraction=0.503, cell_csv=False, dpi=None, formats=()
+):
     if axis not in ("auto", "x", "y", "z") or not math.isfinite(fraction) or not 0 < fraction < 1:
         raise ValueError("Choose a Cartesian slice and a fraction strictly between 0 and 1")
-    archive = checked["root"]
-    if output.resolve().is_relative_to(archive):
+    if output.resolve().is_relative_to(checked["root"]):
         raise ValueError("Choose a new report outside the original calculation")
-    root = fresh(output)
+    publication = settings(plots, dpi, formats)
+    with staged_output(output, "report-manifest.json") as root:
+        result = _write(checked, root, publication, axis, fraction, cell_csv)
+    result["report"] = str(output.resolve() / "index.html")
+    return result
+
+
+def _write(checked, root, publication, axis, fraction, cell_csv):
     a = analyze(checked)
     if lee_audit.supported(checked["bundle"]["source"]["case"]):
         a["phase_audit"] = phase_audit.archive(checked)
     _tables(checked, a, root)
-    images = []
-    notes = []
-    if plots or cell_csv:
-        folder = archive / checked["manifest"]["checkpoint"]
-        case = folder / "final.cas.h5"
-        data = folder / "final.dat.h5"
-        info = case_info(case)
-        fluid, v = fields(case, data, info)
-        if cell_csv:
-            _cells(root, fluid, v)
-        if plots:
-            from . import graphics
-
-            images = graphics.series(checked, root)
-            try:
-                spatial, issues = graphics.spatial(root, case, info, v, axis, fraction)
-                images += spatial
-                notes += issues
-            except ValueError as exc:
-                notes.append(f"未生成截面图，请核查切面位置和网格类型。{exc}")
+    images, notes = _draw_report(checked, root, axis, fraction, publication, cell_csv=cell_csv)
+    if publication:
+        a["figure_export"] = publication
     a["plot_warnings"] = notes
     a["images"] = images
     document(root / "analysis.json", a)
     with (root / "index.html").open("x", encoding="utf-8", newline="\n") as f:
         f.write(_html(root, checked, a, images, notes))
     inventory = {p.name: signature(p) for p in sorted(root.iterdir()) if p.is_file()}
+    if len(inventory) > _MAX_ITEMS:
+        raise ValueError("Report has too many files. Limit output formats or split the study")
+    expected_plots = set(_figure_files(images, publication))
+    generated = {n for n in inventory if n.endswith((".svg", ".pdf", ".png"))}
+    if generated != expected_plots:
+        raise ValueError("Incomplete figure output")
     document(
         root / "report-manifest.json",
         {
             "schema": "case-report/v1",
-            **({"phase_diagnostics":phase_audit.SCHEMA} if "phase_audit" in a else {}),
+            **({"phase_diagnostics": phase_audit.SCHEMA} if "phase_audit" in a else {}),
             "files": inventory,
             "case_manifest_sha256": checked["receipt"]["manifest_sha256"],
-            "plots": plots,
+            "plots": bool(publication),
+            **({"figure_export": publication} if publication else {}),
             "axis": axis,
             "fraction": fraction,
             "cell_csv": cell_csv,
@@ -647,7 +733,7 @@ def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, c
     return {
         "status": "exported",
         "case_status": a["status"],
-        "report": str(root / "index.html"),
+        **({"figure_export": publication} if publication else {}),
         "images": images,
         "plot_warnings": notes,
         "report_sha256": signature(root / "report-manifest.json"),
@@ -655,7 +741,9 @@ def export(checked, output: Path, *, plots=False, axis="auto", fraction=0.503, c
     }
 
 
-def verify_report(path: Path, *, expected=None, archive=None, case_expected=None):
+def verify_report(
+    path: Path, *, expected=None, archive=None, case_expected=None, regenerate_plots=False, checked=None
+):
     """Read-only verification. A digest validates bytes, not a chart's numerical interpretation."""
     root = directory(Path(path).resolve())
     manifest = bound(root, "report-manifest.json")
@@ -665,7 +753,7 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
     if (
         obj.get("schema") != "case-report/v1"
         or not isinstance(files, dict)
-        or len(files) > 100
+        or len(files) > _MAX_ITEMS
         or type(obj["plots"]) is not bool
         or type(obj["cell_csv"]) is not bool
         or obj["axis"] not in ("auto", "x", "y", "z")
@@ -673,6 +761,17 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
         or not re.fullmatch("[a-f0-9]{64}", obj["case_manifest_sha256"])
     ):
         raise ValueError("Invalid report manifest")
+    publication = obj.get("figure_export")
+    if "figure_export" in obj:
+        if not obj["plots"] or not isinstance(publication, dict) or set(publication) != {"dpi", "formats"}:
+            raise ValueError("Invalid report figure settings")
+        opt = settings(True, publication["dpi"], publication["formats"])
+        if canonical(opt) != canonical(publication):
+            raise ValueError("Noncanonical figure settings")
+    if regenerate_plots and (archive is None or not publication):
+        raise ValueError(
+            "Plot regeneration needs --archive and a report exported with current plot settings"
+        )
     source_hash = obj["case_manifest_sha256"]
     if case_expected and case_expected.lower() != source_hash:
         raise ValueError("Report refers to another Case manifest")
@@ -689,7 +788,9 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
         data.get("schema") != "case-diagnostics/v1"
         or data.get("manifest_sha256") != source_hash
         or not isinstance(images, list)
+        or any(not isinstance(n, str) for n in images)
         or len(images) != len(set(images))
+        or data.get("figure_export") != publication
         or not all(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,96}\.png", n) for n in images)
         or bool(images) != obj["plots"]
         or not isinstance(notes, list)
@@ -705,37 +806,69 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
         "field-ranges.csv",
         "residuals.csv",
         "checkpoints.csv",
-        *images,
+        *_figure_files(images, publication),
     }
     if obj["cell_csv"]:
         required.add("cells.csv")
     if "phase_diagnostics" in obj or "phase_audit" in data:
-        if (obj.get("phase_diagnostics")!=phase_audit.SCHEMA or
-                not isinstance(data.get("phase_audit"),dict) or
-                data["phase_audit"].get("schema")!=phase_audit.SCHEMA):
+        if (
+            obj.get("phase_diagnostics") != phase_audit.SCHEMA
+            or not isinstance(data.get("phase_audit"), dict)
+            or data["phase_audit"].get("schema") != phase_audit.SCHEMA
+        ):
             raise ValueError("Invalid VOF diagnostics reference")
-        required.update(("lee-sources.csv","port-directions.csv"))
+        required.update(("lee-sources.csv", "port-directions.csv"))
     if set(files) != required:
         raise ValueError("Incomplete report table or image inventory")
-    for name in images:
+    for name in _figure_files(images, publication):
         with bound(root, name).open("rb") as stream:
-            if stream.read(8) != b"\x89PNG\r\n\x1a\n":
-                raise ValueError("Expected a PNG image")
+            header = stream.read(1024)
+        if name.endswith(".png") and not header.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Expected a PNG image")
+        if name.endswith(".pdf") and not header.startswith(b"%PDF-"):
+            raise ValueError("Expected a PDF figure")
+        if name.endswith(".svg") and b"<svg " not in header:
+            raise ValueError("Expected an SVG figure")
     if archive is not None:
         from .replay import replay
 
-        checked = replay(archive, expected=source_hash)
+        if checked is None:
+            checked = replay(archive, expected=source_hash)
+        elif (
+            checked["root"] != Path(archive).resolve()
+            or checked["receipt"]["manifest_sha256"] != source_hash
+        ):
+            raise ValueError("Replayed source does not match the report")
         actual = {**analyze(checked), "images": images, "plot_warnings": notes}
+        if publication:
+            actual["figure_export"] = publication
         if "phase_diagnostics" in obj:
             actual["phase_audit"] = phase_audit.archive(checked)
         if canonical(data) != canonical(actual):
             raise ValueError("Recomputed metrics differ from the Case report")
         _tables(checked, actual, root, verify=files)
-        if obj["cell_csv"]:
-            folder = checked["root"] / checked["manifest"]["checkpoint"]
-            case = folder / "final.cas.h5"
-            fluid, values = fields(case, folder / "final.dat.h5", case_info(case))
-            _cells(root, fluid, values, verify=files)
+        if regenerate_plots:
+            with TemporaryDirectory(prefix="cfd-figures-") as folder:
+                target = Path(folder)
+                names, findings = _draw_report(
+                    checked,
+                    target,
+                    obj["axis"],
+                    obj["fraction"],
+                    publication,
+                    cell_csv=obj["cell_csv"],
+                    verify=files,
+                )
+                if (
+                    names != images
+                    or findings != notes
+                    or {p.name for p in target.iterdir()} != set(_figure_files(images, publication))
+                ):
+                    raise ValueError("Regenerated plot inventory differs from the report")
+                for name in _figure_files(images, publication):
+                    signature(bound(target, name), files[name])
+        elif obj["cell_csv"]:
+            _draw_report(checked, root, obj["axis"], obj["fraction"], None, cell_csv=True, verify=files)
         html = _html(root, checked, actual, images, notes)
         if sha256(html.encode("utf-8")).hexdigest() != files["index.html"]:
             raise ValueError("Generated report HTML differs from archive")
@@ -747,7 +880,7 @@ def verify_report(path: Path, *, expected=None, archive=None, case_expected=None
         "case_status": data["status"],
         "archive_replayed": archive is not None,
         "tables_recomputed": archive is not None,
-        "image_check": "hashes_only",
+        "image_check": "regenerated" if regenerate_plots else "hashes_only",
         "report_integrity": "pinned" if expected else "self_consistency",
         "solver_started": False,
     }
