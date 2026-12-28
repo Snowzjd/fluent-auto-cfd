@@ -303,7 +303,8 @@ def test_retry_before_admitting_an_underresolved_step():
 
 
 def test_cpu_deltas_use_process_creation_time(tmp_path, monkeypatch):
-    monkeypatch.setattr("psutil.cpu_count", lambda: 4)
+    # A report can be opened on a different host. Only the solver host is a valid denominator.
+    monkeypatch.setattr("psutil.cpu_count", lambda: 64)
 
     def sample(t, key, a, b):
         return json.dumps(
@@ -320,6 +321,10 @@ def test_cpu_deltas_use_process_creation_time(tmp_path, monkeypatch):
     (tmp_path / "resources.jsonl").write_text(
         sample(1, 2, 3, 4) + "\n" + sample(2, 9, 4, 20) + "\n{incomplete", "utf-8"
     )
-    result = support._snapshot(tmp_path)
+    result = support._snapshot(tmp_path, host_cpus=4)
+    assert result["sampled_cpu_cores"] == 1.0
     assert result["sampled_cpu_percent_host"] == 25.0
+    unknown = support._snapshot(tmp_path)
+    assert unknown["sampled_cpu_cores"] == 1.0
+    assert unknown["sampled_cpu_percent_host"] is None
     assert result["sampled_rss_bytes"] == 80
