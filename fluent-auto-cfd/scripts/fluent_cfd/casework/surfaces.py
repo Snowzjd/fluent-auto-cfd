@@ -509,7 +509,7 @@ def _geometry_index(reader):
     return coords, _check_order(parts, reader.nfaces, complete=True)
 
 
-def _geometry(reader, zone):
+def _geometry(reader, zone, *, with_vertices=False):
     """Read this zone only. Adjacent zones can reuse a checked end offset."""
     if reader.geometry_index is None:
         reader.geometry_index = _geometry_index(reader)
@@ -556,7 +556,8 @@ def _geometry(reader, zone):
                 start, stop = (cell_zone.lo, cell_zone.hi) if cell_zone else (0, reader.ncells)
                 if np.any(cell_ids < start) or np.any(cell_ids >= stop):
                     raise ValueError(f"Invalid {owner} cell IDs for this face zone")
-            yield ids, c0, c1, centers, measure
+            block = (ids, c0, c1, centers, measure)
+            yield (*block, counts, vertices) if with_vertices else block
             pos, a = end, a + len(counts)
         reader.offsets[lo, a] = pos
         if a == hi - lo and pos != len(nodes):
@@ -724,15 +725,19 @@ def _face_rows(ids, c0, c1, centers, measure, measure_key, values, *, keys=None)
         yield row
 
 
-def _reduce(reader, zone, phase, source, keys, include_values, on_rows, on_table):
+def _reduce(reader, zone, phase, source, keys, include_values, on_rows, on_table, *, on_block=None):
     measure_key = "area_m2" if reader.dim == 3 else "length_m"
     available = reader.status(zone, phase, "native", "mass_flow") == "complete"
     common = _Sums()
     reductions = {k: _Sums() for k in keys}
     limits = {k: [math.inf, -math.inf] for k in keys}
     rows = {k: [] for k in keys}
-    for ids, c0, c1, centers, measure in _geometry(reader, zone):
+    for ids, c0, c1, centers, measure, *geometry in _geometry(
+        reader, zone, with_vertices=on_block is not None
+    ):
         flux, values = _values(reader, zone, phase, source, keys, (ids, c0, c1), measure, available)
+        if on_block is not None:
+            on_block(ids, c0, c1, centers, measure, *geometry, values)
         common.add("measure", measure.sum())
         if flux is not None:
             positive, negative = np.maximum(flux, 0), np.maximum(-flux, 0)
@@ -829,6 +834,32 @@ def sample_many(
     )[zone]
 
 
+def validate_selection(reader, zones, fields, phase, source, include_values=False):
+    phase = reader.aliases.get(phase, phase)
+    if phase not in reader.phases:
+        raise ValueError(f"Unknown or unverified phase: {phase}")
+    count = 0
+    # Check the whole selection before invoking an output callback.
+    for name in zones:
+        if name not in reader.zones:
+            raise ValueError(f"Unknown face zone: {name}")
+        z = reader.zones[name]
+        if source not in _sources(reader, z):
+            raise ValueError(f"Unavailable surface source for {name}: {source}")
+        count += z.count * len(fields)
+        if include_values and count > _MAX_ROWS:
+            raise ValueError(
+                f"Per-face JSON exceeds {_MAX_ROWS} records; omit values or request fewer fields"
+            )
+        for key in fields:
+            status = reader.status(z, phase, source, key)
+            if status == "missing" or status == "partial" and source == "native":
+                raise ValueError(
+                    f"Missing, incomplete or unsupported {source} field {key} for {phase} on {name}"
+                )
+    return phase
+
+
 def sample_zones(
     case,
     data,
@@ -862,28 +893,7 @@ def sample_zones(
     if on_table is not None and not callable(on_table):
         raise ValueError("on_table must be callable")
     with _reading(case, data, info) as reader:
-        phase = reader.aliases.get(phase, phase)
-        if phase not in reader.phases:
-            raise ValueError(f"Unknown or unverified phase: {phase}")
-        count = 0
-        # Check the whole selection before invoking an output callback.
-        for name in zones:
-            if name not in reader.zones:
-                raise ValueError(f"Unknown face zone: {name}")
-            z = reader.zones[name]
-            if source not in _sources(reader, z):
-                raise ValueError(f"Unavailable surface source for {name}: {source}")
-            count += z.count * len(fields)
-            if include_values and count > _MAX_ROWS:
-                raise ValueError(
-                    f"Per-face JSON exceeds {_MAX_ROWS} records; omit values or request fewer fields"
-                )
-            for key in fields:
-                status = reader.status(z, phase, source, key)
-                if status == "missing" or status == "partial" and source == "native":
-                    raise ValueError(
-                        f"Missing, incomplete or unsupported {source} field {key} for {phase} on {name}"
-                    )
+        phase = validate_selection(reader, zones, fields, phase, source, include_values)
         result = {}
         for name in zones:
 

@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>面心查看器 · Fluent Auto CFD</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#12334b;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif}header{background:#113247;color:white;border-bottom:4px solid #11a798}
+main,.inner{width:min(1350px,100% - 44px);margin:auto}.inner{padding:20px 0}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h1,h2,h3,p,dl{margin:0}h1{font-size:22px;letter-spacing:.01em;overflow-wrap:anywhere}a{color:inherit;text-underline-offset:4px}.row a{margin-left:auto}#meta{color:#c3dce7;margin-top:6px}
+nav{margin:18px auto 14px}select,input,button{font:inherit;color:inherit;min-height:36px;border:1px solid #c1d2dc;background:white;padding:5px 11px;border-radius:6px;max-width:100%}
+select,button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#e2f4f1;color:#006961;border-color:#33877e}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #d8a635;outline-offset:2px}
+#field{font-weight:600;color:#036e64}.right{margin-left:auto}
+article,aside{background:white;border-radius:10px;border:1px solid #d1e0e6;overflow:hidden}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,330px);gap:14px}
+#view{position:relative;background:radial-gradient(ellipse at center,#f9fcff,#e6eef4);height:clamp(370px,55vh,720px);overflow:hidden}
+#points,#overlay{position:absolute;inset:0;width:100%;height:100%}#overlay{pointer-events:none}#points{cursor:crosshair;touch-action:none}
+#counter,#mode{position:absolute;top:12px;left:14px;pointer-events:none;border-radius:5px;padding:4px 10px;background:#ffffffdc;color:#335367;font-size:13px}
+#mode{left:auto;right:14px}#mode:empty{display:none}
+.legend{padding:12px 20px;border-top:1px solid #dfebef}.legend p{display:flex;justify-content:space-between;color:#47657b;font-size:13px;font-variant-numeric:tabular-nums}
+#bar{width:100%;height:13px;border:1px solid #dae3eb;border-radius:2px;display:block}
+#scale{margin-bottom:6px;font-size:14px;overflow-wrap:anywhere}aside{padding:17px 19px}h2{font-size:16px}#value{font:600 26px/1.35 "Segoe UI",sans-serif;color:#006f66;letter-spacing:.015em;overflow-wrap:anywhere;margin-top:16px}
+#pointlabel{color:#4a6b7b;margin:0 0 10px}#jump{margin:12px 0 6px;display:flex;gap:6px}
+#jump input{width:0;flex:1 1 auto}#jump button{background:#076e68;color:white}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);font-variant-numeric:tabular-nums}
+dd,dt{padding:6px 0;border-bottom:1px solid #e5eef2}dt{color:#466779}dd{text-align:right;overflow-wrap:anywhere;margin:0}
+small{display:block;color:#466478;font-size:13px;overflow-wrap:anywhere}#notice{color:#82451a;min-height:20px;font-size:13px;margin-top:7px}
+footer{margin:14px 0 22px;color:#466478;font-size:14px}#signnote{color:#115e58;margin-top:5px}
+@media(max-width:890px){.grid{grid-template-columns:1fr}.right{margin-left:0}main,.inner{width:min(100% - 24px,680px)}#view{height:clamp(310px,48vh,540px)}nav{margin:12px 0}#mode{top:auto;bottom:8px}select,button{font-size:14px}}
+</style>
+<header><div class="inner"><div class="row"><h1 id="title">面心查看器</h1><a href="index.html">返回面区报告</a></div><p id="meta"></p></div></header>
+<main><nav class="row">
+<select id="field" aria-label="物理量"></select>
+<select id="filter" aria-label="按读数筛选"><option value="0">全部读数</option><option value="1">仅正值</option><option value="-1">仅负值</option></select>
+<label><input type="checkbox" id="stretch" style="min-height:0"> 各轴独立缩放</label>
+<div class="row right" id="presets"><button data-plane="xy">XY</button><button data-plane="xz">XZ</button><button data-plane="yz">YZ</button><button data-plane="iso">斜视</button></div>
+<button id="reset">复位</button>
+</nav>
+<div class="grid">
+<article><div id="view">
+<canvas id="points" aria-label="面心位置与读数，拖动旋转或点击锁定"></canvas><canvas id="overlay"></canvas>
+<div id="counter"></div><div id="mode"></div>
+</div>
+<div class="legend"><div id="scale"></div><canvas id="bar" height="1" width="256"></canvas><p><span id="low"></span><span id="high"></span></p></div>
+</article>
+<aside><div class="row"><h2>定位面元</h2><button class="right" id="minimum">最小值</button><button id="maximum">最大值</button></div>
+<form id="jump"><input aria-label="原生面编号" type="number" required id="fid" step="1"><button>定位</button></form><small id="range"></small>
+<div id="value"></div><p id="pointlabel"></p><dl id="details"></dl><p id="notice" aria-live="polite"></p>
+<small id="signnote"></small><small>圆点表示原生面心，大小仅便于查看。投影有遮挡时，鼠标选中距观察者较近的点。极值并列时定位首个编号。</small>
+</aside></div>
+<footer id="help">拖动旋转，按住 Shift 拖动平移，滚轮缩放。单击锁定读数，再单击空白处解除。按面编号定位可查看被遮挡的点。只读浏览不会修改保存文件。</footer>
+</main>
+<script type="application/json" id="payload">%%POINTS%%</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const data=JSON.parse($('payload').textContent), n=data.count, dim=data.dim;
+function bytes(s){const a=atob(s),r=new Uint8Array(a.length);for(let i=0;i<a.length;i++)r[i]=a.charCodeAt(i);return r;}
+function floats(s){
+  const raw=bytes(s);
+  if(new Uint8Array(new Uint16Array([1]).buffer)[0])return new Float64Array(raw.buffer);
+  const v=new DataView(raw.buffer),r=new Float64Array(raw.length/8);
+  for(let i=0;i<r.length;i++)r[i]=v.getFloat64(8*i,true);
+  return r;
+}
+const xyz=floats(data.xyz), area=floats(data.measure), c0=floats(data.c0), c1=data.c1?floats(data.c1):null;
+const canvas=$('points'),UI=$('overlay'),ctx=canvas.getContext('2d'),ui=UI.getContext('2d');
+const lo=[Infinity,Infinity,Infinity], hi=[-Infinity,-Infinity,-Infinity];
+for(let i=0;i<n;i++)for(let k=0;k<dim;k++){
+  const x=xyz[dim*i+k];lo[k]=Math.min(lo[k],x);hi[k]=Math.max(hi[k],x)
+}
+if(dim===2)lo[2]=hi[2]=0;
+const spans=lo.map((x,k)=>hi[k]-x),mid=lo.map((x,k)=>x+spans[k]/2),span=Math.max(...spans)||1;
+const views={xy:[1,0,0,0,1,0,0,0,1],xz:[1,0,0,0,0,1,0,-1,0],yz:[0,1,0,0,0,1,1,0,0],iso:[.70710678,-.70710678,0,.40824829,.40824829,.81649658,-.57735027,-.57735027,.57735027]};
+const names=['X','Y','Z'],axisColors=['#b24327','#007268','#315ea0'];
+const fmt=x=>Number(x.toPrecision(11)).toString();
+let width,height,ratio,depth,pick,paint,rotation,zoom=1,tx=0,ty=0,selected=-1,locked=false,drag=null,current,values,colors,filter=0;
+let pending=false, pendingFocus=false;
+$('title').textContent=data.name+' · 原生面心';
+$('meta').textContent='面区 '+data.id+'  /  '+data.kind+'  ·  '+data.domain+'  ·  '+data.source+'  ·  '+data.clock;
+$('range').textContent='原生编号 '+data.first+' 至 '+(data.first+n-1);
+$('fid').min=data.first;$('fid').max=data.first+n-1;$('fid').placeholder='输入面编号';
+if(dim===2){
+  $('presets').style.display='none';
+  $('help').textContent='拖动平移，滚轮缩放。单击面心锁定读数，单击空白处解除。只读浏览不会修改保存文件。'
+}
+for(const [i,f] of data.fields.entries())$('field').add(new Option(f.name+' ('+f.unit+')',String(i)));
+function redraw(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;draw()})}}
+function resize(){
+  ratio=Math.min(2,devicePixelRatio||1);
+  const rect=canvas.getBoundingClientRect();width=Math.max(1,Math.round(rect.width*ratio));height=Math.max(1,Math.round(rect.height*ratio));
+  UI.width=canvas.width=width;UI.height=canvas.height=height;
+  pick=new Int32Array(width*height);depth=new Float32Array(pick.length);paint=ctx.createImageData(width,height);
+  redraw()
+}
+function view(which){
+  rotation=[...views[which]];tx=ty=0;zoom=1;pendingFocus=false;
+  document.querySelectorAll('[data-plane]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.plane===which?'true':'false'));
+  redraw()
+}
+function rotate(axis,other,angle){
+  const c=Math.cos(angle),s=Math.sin(angle);
+  for(let i=0;i<3;i++){
+    const a=axis*3+i,b=other*3+i,x=rotation[a],y=rotation[b];
+    rotation[a]=x*c-y*s;rotation[b]=x*s+y*c
+  }
+}
+function point(i){
+  const p=dim*i,scale=$('stretch').checked;
+  return names.map((_,k)=>k>=dim?0:(xyz[p+k]-mid[k])/(scale&&spans[k]?spans[k]:span));
+}
+let camera;
+function screen(x,y,z){
+  const m=rotation,u=camera;
+  return [u.cx+u.scale*(x*m[0]+y*m[1]+z*m[2]),u.cy-u.scale*(x*m[3]+y*m[4]+z*m[5])]
+}
+function axes(){
+  const x=44*ratio,y=height-46*ratio;
+  ui.fillStyle='#ffffffdb';ui.beginPath();ui.arc(x,y,41*ratio,0,7);ui.fill();
+  ui.textAlign='center';ui.textBaseline='middle';ui.font='bold '+Math.round(11*ratio)+'px sans-serif';
+  for(let i=0;i<dim;i++){
+    const a=rotation[i]*ratio,b=-rotation[3+i]*ratio;if(Math.hypot(a,b)<.12*ratio)continue;
+    ui.strokeStyle=ui.fillStyle=axisColors[i];ui.lineWidth=2*ratio;ui.beginPath();ui.moveTo(x,y);
+    ui.lineTo(x+25*a,y+25*b);ui.stroke();ui.fillText(names[i],x+33*a,y+33*b)
+  }
+}
+function mark(){
+  ui.clearRect(0,0,width,height);axes();
+  if(selected<0)return;
+  const [x,y]=screen(...point(selected));
+  for(const [color,w] of [['white',5],['#0b3048',2]]){
+    ui.strokeStyle=color;ui.lineWidth=w*ratio;ui.beginPath();ui.arc(x,y,9*ratio,0,Math.PI*2);ui.stroke()
+  }
+}
+function draw(){
+  const r=rotation, norm=$('stretch').checked;
+  const d=spans.map(s=>norm&&s?s:span);
+  const len=k=>(Math.abs(r[k])*spans[0]/d[0]+Math.abs(r[k+1])*spans[1]/d[1]+Math.abs(r[k+2])*spans[2]/d[2]);
+  const wx=len(0),wy=len(3);
+  const factor=.83*zoom*((wx||wy)?Math.min(wx?width/wx:Infinity,wy?height/wy:Infinity):Math.min(width,height));
+  let cx=width*.5+tx,cy=height*.52+ty;
+  camera={cx,cy,scale:factor};
+  if(pendingFocus&&selected>=0){
+    const [x,y]=screen(...point(selected));
+    if(x<12*ratio||x>width-12*ratio||y<12*ratio||y>height-12*ratio){
+      const dx=width/2-x,dy=height/2-y;
+      tx+=dx;ty+=dy;cx+=dx;cy+=dy;camera={cx,cy,scale:factor}
+    }
+  }
+  pendingFocus=false;
+  const a=paint.data;depth.fill(-Infinity);pick.fill(-1);a.fill(0);
+  const rad=Math.round(ratio*Math.max(1.6,Math.min(7,Math.sqrt(width*height/n)/ratio*.23)));
+  let shown=0;
+  for(let i=0;i<n;i++){
+    if(filter&&values[i]*filter<=0)continue;
+    shown++;
+    const p=i*dim,x=(xyz[p]-mid[0])/d[0],y=(xyz[p+1]-mid[1])/d[1],z=dim===2?0:(xyz[p+2]-mid[2])/d[2];
+    const u=Math.round(cx+factor*(x*r[0]+y*r[1]+z*r[2])),v=Math.round(cy-factor*(x*r[3]+y*r[4]+z*r[5]));
+    if(u<-rad||u>=width+rad||v<-rad||v>=height+rad)continue;
+    const t=x*r[6]+y*r[7]+z*r[8];
+    for(let dy=Math.max(-rad,-v);dy<=Math.min(rad,height-v-1);dy++){
+      const dx=Math.floor(Math.sqrt(rad*rad-dy*dy));
+      for(let j=Math.max(-dx,-u);j<=Math.min(dx,width-u-1);j++){
+        const k=(v+dy)*width+u+j;
+        if(t<=depth[k])continue;
+        depth[k]=t;pick[k]=i;const o=k*4;
+        const edge=rad>3&&j*j+dy*dy>(rad-.85*ratio)**2, fade=edge ? .72 : 1;
+        a[o]=colors[3*i]*fade;a[o+1]=colors[3*i+1]*fade;a[o+2]=colors[3*i+2]*fade;a[o+3]=255
+      }
+    }
+  }
+  ctx.putImageData(paint,0,0);
+  $('counter').textContent=shown.toLocaleString()+' / '+n.toLocaleString()+' 个面心';
+  $('mode').textContent=norm?'各轴独立缩放':'等比例坐标';
+  if(!shown)$('notice').textContent='当前筛选没有符合条件的面心。';
+  mark()
+}
+
+function inspect(i,pin=false,focus=false){
+  locked=i>=0&&pin;
+  if(i<0){selected=-1;$('value').textContent='—';$('pointlabel').textContent='悬停或定位一个面心';$('details').replaceChildren();$('notice').textContent='';if(camera)mark();return;}
+  if(filter&&values[i]*filter<=0){filter=0;$('filter').value='0';redraw()}
+  selected=i;$('value').textContent=fmt(values[i])+' '+current.unit;
+  $('pointlabel').textContent='面 '+(data.first+i)+(locked?' · 已定位':' · 悬停');
+  $('details').replaceChildren();
+  function line(key,value){
+    const dt=document.createElement('dt'),dd=document.createElement('dd');
+    dt.textContent=key;dd.textContent=value;$('details').append(dt,dd)
+  }
+  for(let k=0;k<dim;k++)line(names[k]+' (m)',fmt(xyz[i*dim+k]));
+  line(dim===2?'长度 (m)':'面积 (m²)',fmt(area[i]));
+  line('C0 单元',c0[i]);if(c1)line('C1 单元',c1[i]);
+  if(pin)$('fid').value=data.first+i;
+  $('notice').textContent=locked?'已锁定，可按 Esc 解除。':'单击锁定该面。';
+  pendingFocus=focus;
+  if(focus)redraw();else if(camera&&!pending)mark();
+}
+function change(){
+  current=data.fields[Number($('field').value)];
+  values=floats(current.values);colors=bytes(current.colors);
+  const pal=bytes(current.palette),target=$('bar').getContext('2d'),line=target.createImageData(256,1);
+  for(let i=0;i<256;i++){
+    const p=current.flat?128:i;
+    for(let j=0;j<3;j++)line.data[i*4+j]=pal[3*p+j];
+    line.data[i*4+3]=255
+  }
+  target.putImageData(line,0,0);
+  $('low').textContent=fmt(current.range[0]);$('high').textContent=fmt(current.range[1]);
+  $('scale').textContent=current.name+' ('+current.unit+') · '+(current.flat?'单色显示':'与面区图使用同一色阶');
+  const boundary=data.side==='boundary';
+  $('signnote').textContent=current.key.startsWith('mass_')?(boundary?'边界流入为正，流出为负。':'内部面方向采用文件符号。'):current.key.startsWith('heat_')?'热流正负沿用文件符号。':'';
+  filter=0;$('filter').value='0';
+  inspect(locked?selected:current.max_id-data.first,locked);
+  if(!locked)$('pointlabel').textContent='面 '+current.max_id+' · 默认显示最大值';
+  redraw()
+}
+function pointer(e){
+  const b=canvas.getBoundingClientRect();return [(e.clientX-b.left)*width/b.width,(e.clientY-b.top)*height/b.height]
+}
+function under(x,y){
+  x=Math.round(x);y=Math.round(y);
+  if(!pick||x<0||x>=width||y<0||y>=height)return -1;
+  const here=pick[x+width*y];if(here>=0)return here;
+  let best=-1,dist=Infinity;const s=Math.ceil(5*ratio);
+  for(let j=Math.max(0,y-s);j<=Math.min(height-1,y+s);j++)for(let k=Math.max(0,x-s);k<=Math.min(width-1,x+s);k++){
+    const id=pick[k+j*width],d=(x-k)**2+(y-j)**2;
+    if(id>=0&&d<dist){dist=d;best=id}
+  }
+  return best
+}
+canvas.onpointerdown=e=>{
+  const [x,y]=pointer(e);drag={x,y,startX:x,startY:y,moved:false,pan:e.shiftKey||dim===2,pid:e.pointerId};
+  canvas.setPointerCapture(e.pointerId)
+};
+canvas.onpointermove=e=>{
+  const [x,y]=pointer(e);
+  if(drag&&drag.pid===e.pointerId){
+    if(!drag.moved&&Math.hypot(x-drag.startX,y-drag.startY)<3*ratio)return;
+    drag.moved=true;
+    const dx=x-drag.x,dy=y-drag.y;
+    if(drag.pan){tx+=dx;ty+=dy}
+    else{
+      rotate(0,2,-dx/ratio*.008);rotate(1,2,dy/ratio*.008);
+      document.querySelectorAll('[data-plane]').forEach(b=>b.setAttribute('aria-pressed','false'))
+    }
+    drag.x=x;drag.y=y;redraw();
+  }else if(!locked&&!drag){
+    const id=under(x,y);if(id!==selected&&id>=0)inspect(id)
+  }
+};
+canvas.onpointerup=e=>{
+  if(!drag||drag.pid!==e.pointerId)return;
+  if(!drag.moved)inspect(under(...pointer(e)),true);
+  drag=null
+};
+canvas.onpointercancel=canvas.onlostpointercapture=()=>drag=null;
+canvas.onwheel=e=>{
+  e.preventDefault();const [x,y]=pointer(e);
+  const next=Math.max(.3,Math.min(35,zoom*Math.exp(-e.deltaY*.0015))), f=next/zoom;
+  tx=(x-width*.5)*(1-f)+tx*f;ty=(y-height*.52)*(1-f)+ty*f;zoom=next;redraw()
+};
+$('field').onchange=change;
+$('filter').onchange=()=>{filter=Number($('filter').value);inspect(-1);redraw()};
+$('minimum').onclick=()=>inspect(current.min_id-data.first,true,true);
+$('maximum').onclick=()=>inspect(current.max_id-data.first,true,true);
+$('jump').onsubmit=e=>{e.preventDefault();const i=Number($('fid').value)-data.first;if(Number.isInteger(i)&&i>=0&&i<n)inspect(i,true,true)};
+$('stretch').onchange=()=>view(data.view);
+$('reset').onclick=()=>{$('stretch').checked=false;filter=0;$('filter').value='0';view(data.view);inspect(-1)};
+document.querySelectorAll('[data-plane]').forEach(b=>b.onclick=()=>view(b.dataset.plane));
+document.addEventListener('keydown',e=>{if(e.key==='Escape')inspect(-1)});
+new ResizeObserver(resize).observe(canvas);
+view(data.view);resize();change()
+</script></html>

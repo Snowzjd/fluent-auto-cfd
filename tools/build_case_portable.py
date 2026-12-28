@@ -138,6 +138,8 @@ def build(out: Path):
         "matplotlib.backends.backend_svg",
         "--hidden-import",
         "matplotlib.backends.backend_pdf",
+        "--add-data",
+        str(APP / "scripts/fluent_cfd/casework/face_view.html") + os.pathsep + "fluent_cfd/casework",
     ]
     for mod in (
         "PySide6",

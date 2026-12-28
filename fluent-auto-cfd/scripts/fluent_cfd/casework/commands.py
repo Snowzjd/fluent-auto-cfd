@@ -221,6 +221,41 @@ def register(actions):
         action="store_true",
         help="face-values.csv with one row per face, one column per field",
     )
+    face = subs.add_parser(
+        "faces", help="map named CFF face zones and measure local flow and weighted distributions"
+    )
+    _source(face)
+    _figure_args(face)
+    face.set_defaults(plots=True)
+    face.add_argument("--zone", action="append", required=True, help="named face zone, repeatable")
+    face.add_argument(
+        "--field",
+        action="append",
+        required=True,
+        help="field listed by case probe --list-fields, repeatable",
+    )
+    face.add_argument("--phase", default="phase-1", help="phase-N or verified phase alias")
+    face.add_argument("--source", choices=("native", "c0", "c1"), default="native")
+    face.add_argument(
+        "--range",
+        dest="limits",
+        type=float,
+        nargs=2,
+        metavar=("LOW", "HIGH"),
+        help="common color scale for one field",
+    )
+    face.add_argument(
+        "--distribution", action="store_true", help="add cumulative length or area distributions"
+    )
+    face.add_argument(
+        "--viewer", action="store_true", help="add interactive centroid inspection pages for offline use"
+    )
+    face.add_argument("--csv", action="store_true", help="include face values, owners and coordinates")
+    target = face.add_mutually_exclusive_group(required=True)
+    target.add_argument("--output", type=Path, help="new folder for the gallery and tables")
+    target.add_argument("--verify", type=Path, help="reproduce with the same inputs and settings")
+    face.add_argument("--faces-sha256", help="trusted faces.json digest for --verify")
+
     plane = subs.add_parser("slice", help="inspect CFF cell fields or render native 2-D and 3-D sections")
     _source(plane)
     _figure_args(plane)
@@ -549,6 +584,10 @@ def invoke(args, *, on_run=None):
         from .catalog import scan
 
         return scan(args.directory, args.data_pattern, strict=args.strict)
+    if action == "faces":
+        from .face_maps import run as face_maps
+
+        return face_maps(args)
     if action == "probe":
         from .probe import query
 

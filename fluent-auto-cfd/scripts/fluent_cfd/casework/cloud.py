@@ -548,7 +548,7 @@ def _marker_location(ring):
     return (x[j] + x[j + 1]) * 0.5, y
 
 
-def _extremes(ax, scale, field, native, paths):
+def _extremes(ax, scale, field, native, paths, entity="cell"):
     """Locate isolated extrema in thin cells without inflating their visible area."""
     labels = ["Min", "Max"]
     lo, hi = scale["range"]
@@ -585,7 +585,7 @@ def _extremes(ax, scale, field, native, paths):
                     clip_on=False,
                     zorder=5,
                 )
-            labels[k] = f"{('□', '○')[k]} {labels[k]} · cell {int(native[i]) + 1}"
+            labels[k] = f"{('□', '○')[k]} {labels[k]} · {entity} {int(native[i]) + 1}"
     return f"{labels[0]}  {_number(lo)}       {labels[1]}  {_number(hi)}"
 
 
@@ -720,6 +720,6 @@ def _field(root, name, title, units, cmap, cut, values, note, *, vector=None, li
     ax.add_collection(collection, autolim=False)
     if traces:
         _overlay(ax, collection, moving, *traces)
-    extremes = _extremes(ax, scale, field, native, paths)
+    extremes = _extremes(ax, scale, field, native, paths, cut.get("entity", "cell"))
     _legend(fig, collection, scale, extremes, *legend)
     return _save(fig, root / (name + ".png"))
