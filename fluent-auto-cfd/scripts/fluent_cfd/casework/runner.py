@@ -323,7 +323,7 @@ def _summary(req, plan, summary, readback):
     records = [r for part in summary for r in part["records"]]
     final = records[-1]
     steady = plan["mode"] == "steady"
-    extra = {}
+    extra = {"continuation": req.continuation.model_dump()} if req.continuation else {}
     if rule := plan.get("pseudo_time"):
         extra["pseudo_time"] = {**rule, "last_scale": summary[-1]["controls"]["pseudo_scale"]}
     if schedule := plan.get("auto_time"):
@@ -376,7 +376,9 @@ def _local_restart(source, checkpoint: str):
     return {checkpoint[3:].replace(".cas.", f".{ext}."): f"restart.{ext}.h5" for ext in ("cas", "dat")}
 
 
-def assess(case, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_data=None):
+def assess(
+    case, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_data=None, expected_udf=None
+):
     """Resolve input identity and numerical controls once, without staging or launching."""
     req = req or Request()
     source = caseio.inspect(
@@ -396,6 +398,8 @@ def assess(case, *, data=None, req=None, udf_dir=None, sha256_case=None, sha256_
         ):
             raise ValueError("Requested time step is too small for the restart clock")
     udf = udf_hashes(info, udf_dir)
+    if expected_udf is not None and udf != expected_udf:
+        raise ValueError("UDF sources changed since verification of the paused calculation")
     if set(udf) & source["files"].keys():
         raise ValueError("UDF and restart names collide")
     inputs = _inputs(case, data, source, udf_dir)
@@ -533,6 +537,7 @@ def run(
     exe=None,
     on_run=None,
     plan_sha256=None,
+    expected_udf=None,
 ):
     req = req or Request()
     root, bundle, inputs = prepare(
@@ -544,6 +549,7 @@ def run(
         sha256_case=sha256_case,
         sha256_data=sha256_data,
         plan_sha256=plan_sha256,
+        expected_udf=expected_udf,
     )
     if on_run:
         on_run(root)

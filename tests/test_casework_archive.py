@@ -129,7 +129,7 @@ def test_resume_reserves_nominal_steps_after_adaptive_pause(monkeypatch, tmp_pat
     plan = model.resolve(req, info, has_data=True)
     checked = {
         "root": tmp_path,
-        "receipt": {"status": "paused", "completed": 7, "physical_steps": 10},
+        "receipt": {"status": "paused", "completed": 7, "physical_steps": 10, "manifest_sha256": "c" * 64},
         "bundle": {"request": req.model_dump(), "udf": None, "plan": plan},
         "manifest": {
             "checkpoint": "part-0007",
@@ -139,7 +139,7 @@ def test_resume_reserves_nominal_steps_after_adaptive_pause(monkeypatch, tmp_pat
     }
     monkeypatch.setattr(runner, "run", lambda *a, **k: k["req"])
     continuation = resume(checked, tmp_path / "resumed")
-    restored = model.resolve(continuation, info, has_data=True)
+    restored = model.resolve(continuation, info, has_data=True, restart={"time_s": 0.0007})
     assert restored["total"] == 3 and continuation.max_steps == 5
     assert restored["initial_control"]["subdivisions"] == 4
     _, applied, count = model.segment(
@@ -610,11 +610,18 @@ def test_coupled_pause_preserves_next_scale_and_original_lower_bound(tmp_path, m
     assert result["status"] == "paused" and scales == [1.0]
     paused = replay(root)
     assert paused["next"]["pseudo_scale"] == 0.5
+    with pytest.raises(ValueError, match="steady pause"):
+        resume(paused, dry_run=True, dt=0.1)
+    preview = resume(paused, dry_run=True)
+    assert "time_window" not in preview
+    assert preview["plan"]["initial_control"]["pseudo_scale"] == 0.5
     second = tmp_path / "continued"
-    resumed = resume(paused, second)
+    resumed = resume(paused, second, plan_sha256=preview["plan_sha256"])
     assert scales == [1.0, 0.5, 0.25]
     assert resumed["final"]["iteration"] == 12 and resumed["pseudo_time"]["minimum"] == 0.0625
     checked = replay(second)
+    from fluent_cfd.casework.replay import verify_parent
+    assert verify_parent(checked, root)["parent_verified"]
     link = checked["bundle"]["request"]["pseudo_resume"]
     assert link["parent_manifest_sha256"] == paused["receipt"]["manifest_sha256"]
 
@@ -663,14 +670,7 @@ def _transient_pair(folder, stem, clock, *, total_mode=False):
     return case, data
 
 
-@pytest.mark.parametrize(
-    "total_mode,pause,explicit",
-    [(True, False, False), (True, True, False), (False, False, False),
-     (True, False, True), (True, True, True)],
-)
-def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch, total_mode, pause, explicit):
-    from fluent_cfd.casework.replay import resume
-    from fluent_cfd.casework.report import export, verify_report
+def _install_clock_solver(tmp_path,monkeypatch, *, total_mode, pause):
 
     clock = {"time": 0.032, "step": 32, "iteration": 1020, "dt": 0.001}
     case, data = _transient_pair(tmp_path, "source", clock, total_mode=total_mode)
@@ -711,6 +711,19 @@ def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch
 
     monkeypatch.setattr(runner, "select_fluent", lambda exe_path, version: exe)
     monkeypatch.setattr(runner, "run_fluent", fake)
+    return case, data, clock
+
+
+@pytest.mark.parametrize(
+    "total_mode,pause,explicit",
+    [(True, False, False), (True, True, False), (False, False, False),
+     (True, False, True), (True, True, True)],
+)
+def test_auto_time_source_controls_pause_replay_and_report(tmp_path, monkeypatch, total_mode, pause, explicit):
+    from fluent_cfd.casework.replay import resume
+    from fluent_cfd.casework.report import export, verify_report
+
+    case,data,clock=_install_clock_solver(tmp_path, monkeypatch, total_mode=total_mode,pause=pause)
     root = tmp_path / "run"
     opts = ["--case", str(case), "--data", str(data), "--auto-time", "--inner", "1", "--checkpoint", "2"]
     if explicit:

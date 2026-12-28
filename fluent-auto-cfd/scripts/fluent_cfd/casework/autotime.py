@@ -191,7 +191,9 @@ def select(req, info, *, has_data, restart, release):
     if capped:
         dt = req.max_dt
     if not _usable(dt) or (req.min_dt and dt < req.min_dt):
-        raise ValueError("Automatic time step violates the numerical bounds. Review --min-dt or specify --dt")
+        raise ValueError(
+            "Automatic time step violates the numerical bounds. Review --min-dt or specify --dt"
+        )
     if not parent and purpose == "inherited":
         budget = min(100_000, req.max_steps)
         span = budget * dt
@@ -216,7 +218,9 @@ def select(req, info, *, has_data, restart, release):
         "max_steps": req.max_steps,
         "retries": req.retries,
         "adaptive": True,
-        "parent_manifest_sha256": parent.parent_manifest_sha256 if parent else None,
+        "parent_manifest_sha256": parent.parent_manifest_sha256
+        if parent
+        else (req.continuation.parent_manifest_sha256 if req.continuation else None),
     }
     return req.model_copy(update={"dt": dt, "duration_s": duration, "steps": steps}), decision
 

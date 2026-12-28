@@ -50,6 +50,21 @@ class TimeResume(Strict):
     parent_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class Continuation(Strict):
+    """A replayable link to a specific pause and the explicitly requested numerical edits."""
+
+    parent_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    dt: float | None = Field(None, gt=0, le=1e9)
+    duration_s: float | None = Field(None, gt=0, le=1e14)
+    end_time_s: float | None = Field(None, gt=0, le=1e14)
+
+    @model_validator(mode="after")
+    def exclusive(self):
+        if self.duration_s is not None and self.end_time_s is not None:
+            raise ValueError("Choose --duration or --end-time on resume")
+        return self
+
+
 class Request(Strict):
     mode: Literal["inherit", "steady", "transient"] = "inherit"
     iterations: int | None = Field(None, ge=1, le=1_000_000)
@@ -68,6 +83,7 @@ class Request(Strict):
     adaptive: bool = False
     auto_time: bool = False
     time_resume: TimeResume | None = None
+    continuation: Continuation | None = None
     # Restored by resume only. Keep the old nominal dt and the new physical
     # subdivision state separate, including when the step cap is nearly spent.
     initial_subdivisions: Literal[1, 2, 4, 8] = 1
@@ -93,7 +109,7 @@ class Request(Strict):
     def record(self):
         excluded = {
             name
-            for name in ("pseudo_resume", "time_resume", "auto_time", "end_time_s")
+            for name in ("pseudo_resume", "time_resume", "auto_time", "end_time_s", "continuation")
             if not getattr(self, name)
         }
         return self.model_dump(exclude=excluded)
@@ -108,6 +124,19 @@ class Request(Strict):
 
     @model_validator(mode="after")
     def check(self):
+        link = self.continuation
+        if link:
+            if self.mode != "inherit" or self.initialize is not None or self.allow_renamed_pair:
+                raise ValueError("A verified continuation must inherit the saved mode and Data")
+            for parent in (self.time_resume, self.pseudo_resume):
+                if parent and parent.parent_manifest_sha256 != link.parent_manifest_sha256:
+                    raise ValueError("Inconsistent pause provenance")
+            if link.dt is not None and (link.dt != self.dt or self.initial_subdivisions != 1):
+                raise ValueError("Inconsistent continuation time step")
+            if link.duration_s is not None and link.duration_s != self.duration_s:
+                raise ValueError("Inconsistent continuation duration")
+            if link.end_time_s is not None and link.end_time_s != self.end_time_s:
+                raise ValueError("Inconsistent continuation end time")
         if self.time_resume is not None and not self.auto_time:
             raise ValueError("A resumed automatic time window requires --auto-time")
         if self.auto_time and (self.mode == "steady" or self.iterations is not None or self.stop_on_target):
@@ -241,6 +270,8 @@ def segment(req: Request, plan, control: Control, done: int, used: int):
 
 
 def resolve(req: Request, info: dict, *, has_data: bool, restart=None) -> dict:
+    if req.continuation and (not has_data or restart is None):
+        raise ValueError("A continuation requires a saved Data checkpoint")
     if info["blocked"]:
         raise ValueError("Unsupported imported Case: " + ", ".join(info["blocked"]))
     release = info["release"] if req.release == "auto" else req.release

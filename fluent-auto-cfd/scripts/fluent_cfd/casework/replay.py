@@ -189,7 +189,9 @@ def replay(path: Path, *, expected=None, plan_expected=None):
     readback = None
     if status != "paused":
         reopen = directory(root / "reopen")
-        _verify_command(reopen, plan, journal.reopen(info, checkpoint), manifest["solver_sha256"], legacy_clock)
+        _verify_command(
+            reopen, plan, journal.reopen(info, checkpoint), manifest["solver_sha256"], legacy_clock
+        )
         for ref, local in runner._local_restart(source, checkpoint).items():
             signature(reopen / local, files[ref])
             expected_files.add(f"reopen/{local}")
@@ -237,16 +239,14 @@ def replay(path: Path, *, expected=None, plan_expected=None):
     }
 
 
-def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
+def _continued_request(checked, change, cores):
     if checked["receipt"]["status"] != "paused":
         raise ValueError("Resume requires a verified paused calculation")
     bundle = checked["bundle"]
-    if bundle["udf"] and not trust_udf:
-        raise ValueError("Review the archived sources and pass --trust-archived-udf to compile them again")
-    root = checked["root"]
-    cp = checked["manifest"]["checkpoint"]
+    if change.parent_manifest_sha256 != checked["receipt"]["manifest_sha256"]:
+        raise ValueError("Continuation does not refer to this pause")
     plan = bundle["plan"]
-    req = dict(bundle["request"])
+    req = dict(bundle["request"], continuation=change)
     control = checked["next"]
     remaining = plan["total"] - checked["receipt"]["completed"]
     req.update(
@@ -261,14 +261,31 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
     if plan["mode"] == "transient":
         used = checked["receipt"]["physical_steps"]
         done = checked["receipt"]["completed"]
-        if req.get("end_time_s") is not None:
+        schedule = plan.get("auto_time")
+        new_target = change.duration_s is not None or change.end_time_s is not None
+        if new_target:
+            # An explicit new endpoint supersedes the old native/pilot time selector.
+            req.update(
+                steps=None, duration_s=change.duration_s, end_time_s=change.end_time_s, time_resume=None
+            )
+        elif change.dt is not None:
+            if schedule and schedule["fixed_physical_count"]:
+                raise ValueError(
+                    "The Case fixes a physical step count. To replace that target with a time, also supply --end-time or --duration"
+                )
+            # Retain the original physical goal even for an old manual step count.
+            endpoint = req.get("end_time_s") or (
+                schedule["window_end_s"] if schedule else checked["receipt"]["target_time_s"]
+            )
+            req.update(steps=None, duration_s=None, end_time_s=endpoint)
+        elif req.get("end_time_s") is not None:
             # Resolve again from the saved physical clock, retaining the absolute goal.
             req.update(steps=None, duration_s=None)
         elif plan.get("duration_s") is not None:
             req.update(steps=None, duration_s=model.remaining_duration(plan, done))
         else:
             req.update(steps=remaining)
-        if schedule := plan.get("auto_time"):
+        if schedule and not new_target:
             req["time_resume"] = {
                 "purpose": schedule["purpose"],
                 "origin": schedule["origin"],
@@ -278,13 +295,17 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
                 "hint": schedule["case_step_hint"],
                 "parent_manifest_sha256": checked["receipt"]["manifest_sha256"],
             }
+        if change.dt is not None and req.get("max_dt") and change.dt > req["max_dt"]:
+            raise ValueError("The requested continuation step exceeds the original --max-dt")
         req.update(
             max_steps=req["max_steps"] - used,
-            dt=plan["dt"],
+            dt=change.dt if change.dt is not None else plan["dt"],
             inner=control["inner"],
-            initial_subdivisions=control["subdivisions"],
+            initial_subdivisions=1 if change.dt is not None else control["subdivisions"],
         )
     else:
+        if any(v is not None for v in (change.dt, change.duration_s, change.end_time_s)):
+            raise ValueError("A steady pause cannot take transient controls")
         req.update(iterations=remaining)
         if rule := plan.get("pseudo_time"):
             req.update(
@@ -295,14 +316,97 @@ def resume(checked, output, *, exe=None, cores=None, trust_udf=False):
                     "parent_manifest_sha256": checked["receipt"]["manifest_sha256"],
                 }
             )
+    return Request(**req)
+
+
+def resume(
+    checked,
+    output=None,
+    *,
+    exe=None,
+    cores=None,
+    trust_udf=False,
+    dt=None,
+    duration_s=None,
+    end_time_s=None,
+    dry_run=False,
+    show_journal=False,
+    plan_sha256=None,
+    on_run=None,
+):
+    """Replan only at a saved checkpoint. All edits are included in the new plan digest."""
+    if dry_run == (output is not None):
+        raise ValueError("Choose --dry-run or a new --output directory")
+    if show_journal and not dry_run:
+        raise ValueError("--show-journal requires --dry-run")
+    if dry_run and (plan_sha256 is not None or exe is not None):
+        raise ValueError("--plan-sha256 and --fluent-exe apply to actual resume only")
+    receipt = checked["receipt"]
+    change = model.Continuation(
+        parent_manifest_sha256=receipt["manifest_sha256"],
+        dt=dt,
+        duration_s=duration_s,
+        end_time_s=end_time_s,
+    )
+    req = _continued_request(checked, change, cores)
+    bundle = checked["bundle"]
+    if bundle["udf"] and not trust_udf and not dry_run:
+        raise ValueError("Review the archived sources and pass --trust-archived-udf to compile them again")
+    cp = checked["manifest"]["checkpoint"]
+    root = checked["root"]
     files = checked["manifest"]["files"]
-    return runner.run(
-        root / cp / "final.cas.h5",
-        output,
+    inputs = dict(
+        case=root / cp / "final.cas.h5",
         data=root / cp / "final.dat.h5",
-        req=Request(**req),
-        exe=exe,
+        req=req,
         udf_dir=(root / "input") if bundle["udf"] else None,
         sha256_case=files[f"{cp}/final.cas.h5"],
         sha256_data=files[f"{cp}/final.dat.h5"],
+        expected_udf=bundle["udf"],
     )
+    if dry_run:
+        result = runner.preview(**inputs, dry_run=True, show_journal=show_journal)
+        plan = result["plan"]
+        result.update(
+            continuation=change.model_dump(),
+            requires_udf_trust=bool(bundle["udf"]),
+            parent_integrity=receipt["integrity"],
+        )
+        if plan["mode"] == "transient":
+            start = receipt["final"]["time_s"]
+            duration = model.elapsed(plan, plan["total"])
+            result["time_window"] = {
+                "from_time_s": start,
+                "previous_end_time_s": receipt["target_time_s"],
+                "end_time_s": plan.get("end_time_s", start + duration),
+                "duration_s": duration,
+                "first_dt_s": result["first_segment"]["dt_s"],
+                "previous_nominal_dt_s": bundle["plan"]["dt"],
+                "previous_next_subdivisions": checked["next"]["subdivisions"],
+                "remaining_step_budget": req.max_steps,
+            }
+        return result
+    return runner.run(**inputs, output=output, exe=exe, plan_sha256=plan_sha256, on_run=on_run)
+
+
+def verify_parent(checked, directory):
+    """Recompute the child's source identity, requests and legal edits from the named parent."""
+    child = checked["bundle"]
+    change = Request(**child["request"]).continuation
+    if not change:
+        raise ValueError("No continuation link recorded for this archive")
+    parent = replay(directory, expected=change.parent_manifest_sha256)
+    request = _continued_request(parent, change, child["request"]["cores"])
+    _same(child["request"], request.record(), "continuation controls")
+    cp = parent["manifest"]["checkpoint"]
+    files = parent["manifest"]["files"]
+    expected = {f"source.{ext}.h5": files[f"{cp}/final.{ext}.h5"] for ext in ("cas", "dat")}
+    _same(child["source"]["files"], expected, "continuation checkpoint files")
+    _same(child["udf"], parent["bundle"]["udf"], "continuation UDF")
+    return {
+        **checked["receipt"],
+        "parent_verified": True,
+        "parent_manifest_sha256": change.parent_manifest_sha256,
+        "parent_checkpoint": cp,
+        "continuation": change.model_dump(),
+    }

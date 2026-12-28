@@ -446,11 +446,42 @@ def register(actions):
                 "--plan-sha256",
                 help="check the archived request and first journal against the reviewed plan",
             )
-        if name in ("resume", "report"):
+            cmd.add_argument(
+                "--parent",
+                type=Path,
+                help="replay and check the original paused archive for this continuation",
+            )
+        if name == "report":
             cmd.add_argument("--output", type=Path, required=True)
         if name == "resume":
             from .support import cores
 
+            dest = cmd.add_mutually_exclusive_group(required=True)
+            dest.add_argument(
+                "--dry-run",
+                action="store_true",
+                help="preview resumed settings without copying files or launching a solver",
+            )
+            dest.add_argument("--output", type=Path, help="new continuation directory")
+            cmd.add_argument(
+                "--show-journal", action="store_true", help="include the first journal in a dry run"
+            )
+            cmd.add_argument(
+                "--plan-sha256", help="pin the first continuation journal and settings to the preview"
+            )
+            target = cmd.add_mutually_exclusive_group()
+            target.add_argument(
+                "--end-time", type=float, dest="end_time_s", help="new absolute transient target in seconds"
+            )
+            target.add_argument(
+                "--duration",
+                type=float,
+                dest="duration_s",
+                help="new interval measured from the saved clock, in seconds",
+            )
+            cmd.add_argument(
+                "--dt", type=float, help="new nominal transient step in seconds, within the original bounds"
+            )
             cmd.add_argument("--fluent-exe", dest="exe", type=Path)
             cmd.add_argument("--cores", type=cores, help="positive count, or auto for this host")
             cmd.add_argument("--trust-archived-udf", action="store_true")
@@ -611,7 +642,7 @@ def invoke(args, *, on_run=None):
             **{
                 k: getattr(args, k)
                 for k in Request.model_fields
-                if k not in ("initial_subdivisions", "pseudo_resume", "time_resume")
+                if k not in ("initial_subdivisions", "pseudo_resume", "time_resume", "continuation")
                 and not (k == "retries" and args.retries is None)
             }
         )
@@ -639,8 +670,23 @@ def invoke(args, *, on_run=None):
     checked = replay(args.directory, expected=args.manifest_sha256, **pins)
     if action == "resume":
         return resume(
-            checked, args.output, exe=args.exe, cores=args.cores, trust_udf=args.trust_archived_udf
+            checked,
+            args.output,
+            exe=args.exe,
+            cores=args.cores,
+            trust_udf=args.trust_archived_udf,
+            dt=args.dt,
+            duration_s=args.duration_s,
+            end_time_s=args.end_time_s,
+            dry_run=args.dry_run,
+            show_journal=args.show_journal,
+            plan_sha256=args.plan_sha256,
+            on_run=on_run,
         )
+    if action == "verify" and args.parent is not None:
+        from .replay import verify_parent
+
+        return verify_parent(checked, args.parent)
     if action == "review":
         from .review import run as review_archive
 
