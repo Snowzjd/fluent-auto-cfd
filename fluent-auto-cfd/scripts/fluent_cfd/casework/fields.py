@@ -49,6 +49,8 @@ def _read_chunks(group, size, *, components=1, missing=False, dtype=float):
         for chunk in blocks(dataset):
             if not np.isfinite(chunk).all():
                 raise ValueError("Nonfinite CFF values or mismatched dimensions")
+            if dtype is int and (chunk.min() < 0 or chunk.max() > np.iinfo(np.int64).max):
+                raise ValueError("Invalid connectivity indices")
             end = start + len(chunk)
             values[start:end] = chunk
             start = end
@@ -98,6 +100,73 @@ def _zone_mask(mesh, info):
     return mask
 
 
+def _face_rings(rings, nfaces, nnodes, dim):
+    """Read one or many ragged CFF sections in native face-ID order.
+
+    Never infer the sequence from HDF5 key order. Validate each part's
+    lengths independently before any face-to-cell integration or section.
+    """
+    if not isinstance(rings, h5py.Group) or not 0 < len(rings) <= 65_536:
+        raise ValueError("Invalid CFF face connectivity group")
+    sections = []
+    for key in rings:
+        section = _safe(rings, key)
+        if not isinstance(section, h5py.Group):
+            raise ValueError("Invalid CFF face section")
+        if len(rings) == 1 and key == "1" and not {"minId", "maxId"}.intersection(section.attrs):
+            lo, hi = 0, nfaces  # A legacy single section has no offsets.
+        elif {"minId", "maxId"}.issubset(section.attrs):
+            lo = _single(section.attrs, "minId") - 1
+            hi = _single(section.attrs, "maxId")
+        else:
+            raise ValueError("Missing CFF face section bounds")
+        sizes = _safe(section, "nnodes")
+        nodes = _safe(section, "nodes")
+        if (
+            not 0 <= lo < hi <= nfaces
+            or not isinstance(sizes, h5py.Dataset)
+            or not isinstance(nodes, h5py.Dataset)
+            or sizes.shape != (hi - lo,)
+            or nodes.ndim != 1
+            or sizes.dtype.kind not in "iu"
+            or nodes.dtype.kind not in "iu"
+            or len(nodes) < dim * (hi - lo)
+        ):
+            raise ValueError("Invalid CFF face section layout")
+        sections.append((lo, hi, sizes, nodes))
+    sections.sort(key=lambda v: v[0])
+    cursor = 0
+    for lo, hi, _, _ in sections:
+        if lo != cursor:
+            raise ValueError("Gap or overlap in CFF face sections")
+        cursor = hi
+    if cursor != nfaces:
+        raise ValueError("Incomplete CFF face sections")
+    total = sum(len(v[3]) for v in sections)
+    if total > 500_000_000:
+        raise ValueError("Array too large for this in-memory reduction")
+    counts = np.empty(nfaces, dtype=np.int64)
+    for lo, hi, sizes, nodes in sections:
+        ptr = lo
+        for block in blocks(sizes):
+            if block.min() < dim or block.max() > nnodes or (dim == 2 and block.max() != 2):
+                raise ValueError("Invalid CFF face vertex counts")
+            counts[ptr : ptr + len(block)] = block
+            ptr += len(block)
+        if counts[lo:hi].sum() != len(nodes):
+            raise ValueError("Inconsistent CFF face section length")
+    indices = np.empty(total, dtype=np.int64)
+    cursor = 0
+    for _, _, _, nodes in sections:
+        for block in blocks(nodes):
+            if block.min() < 1 or block.max() > nnodes:
+                raise ValueError("Invalid CFF face vertex index")
+            indices[cursor : cursor + len(block)] = block
+            cursor += len(block)
+    indices -= 1
+    return counts, indices
+
+
 def geometry(path: Path, info: dict):
     count, dim = info["cellCount"], info["dimension"]
     nfaces, nnodes = info["faceCount"], info["nodeCount"]
@@ -110,11 +179,7 @@ def geometry(path: Path, info: dict):
             if "c1" in _safe(mesh, "faces")
             else np.full(nfaces, -1, dtype=np.int64)
         )
-        rings = _safe(mesh, "faces/nodes")
-        if list(rings) != ["1"]:
-            raise ValueError("This field reduction requires one contiguous face-node array")
-        sizes = _array(rings, "1/nnodes").astype(np.int64)
-        nodes = _array(rings, "1/nodes").astype(np.int64) - 1
+        sizes, nodes = _face_rings(_safe(mesh, "faces/nodes"), nfaces, nnodes, dim)
         fluid = _zone_mask(mesh, info)
     if (
         len(sizes) != nfaces

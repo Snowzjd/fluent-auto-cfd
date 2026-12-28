@@ -8,8 +8,10 @@ import re
 import shutil
 import time
 import uuid
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from ..results import digest, document
 
@@ -46,9 +48,32 @@ def fresh(path: Path) -> Path:
     return directory(path.resolve())
 
 
+@contextmanager
+def staged_output(destination, marker):
+    """Build beside a new destination. Publish its manifest last, never on failure."""
+    root = fresh(destination)
+    try:
+        with TemporaryDirectory(prefix=".building-", dir=root) as folder:
+            stage = Path(folder)
+            yield stage
+            regular(stage / marker)
+            products = sorted(stage.iterdir(), key=lambda p: (p.name == marker, p.name))
+            for product in products:
+                target = root / product.name
+                if target.exists() or target.is_symlink():
+                    raise ValueError("Output directory changed during export")
+                product.rename(target)
+    except Exception:
+        if root.is_dir() and not any(root.iterdir()):
+            root.rmdir()
+        raise
+
+
 def signature(path: Path, expected: str | None = None) -> str:
     value = digest(regular(path))
-    if expected is not None and (not re.fullmatch("[a-fA-F0-9]{64}", expected) or value != expected.lower()):
+    if expected is not None and (
+        not re.fullmatch("[a-fA-F0-9]{64}", expected) or value != expected.lower()
+    ):
         raise ValueError(f"Changed file or SHA-256 mismatch: {path.name}")
     return value
 

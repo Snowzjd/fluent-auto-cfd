@@ -146,6 +146,14 @@ def _geometry(mesh) -> tuple[dict, str]:
             if name == "cells/partition":
                 continue
             if isinstance(node, h5py.Group):
+                if prefix == "faces/nodes/":
+                    attrs = {key: _single(node.attrs, key) for key in ("minId", "maxId") if key in node.attrs}
+                    if len(group) > 1:
+                        if set(attrs) != {"minId", "maxId"}:
+                            raise ValueError("Missing CFF face section bounds")
+                        h.update(canonical([name, attrs]))
+                    elif attrs and attrs != {"minId": 1, "maxId": counts["faceCount"]}:
+                        raise ValueError("CFF face section differs from face inventory")
                 visit(node, name + "/", depth + 1)
                 continue
             attrs = {key: _single(node.attrs, key) for key in ("minId", "maxId") if key in node.attrs}

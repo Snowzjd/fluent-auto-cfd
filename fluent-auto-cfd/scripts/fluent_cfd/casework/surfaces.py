@@ -127,12 +127,20 @@ def _gather(parts, unique, *, inverse=None, dim=1, integer=False):
             first, last = int(unique[start] - lo), int(unique[stop - 1] - lo) + 1
             if last - first == stop - start:
                 values = ds[first:last]
-            elif last - first <= min(65_536, 8 * (stop - start)):
-                values = ds[first:last][unique[start:stop] - lo - first]
             else:
-                # Bound the cost of h5py point selections for sparse labels.
-                stop = min(start + 512, end)
-                values = ds[unique[start:stop] - lo]
+                # A thin cut through a structured mesh often selects one cell
+                # per dozens of labels. A bounded contiguous slab plus gather
+                # is much cheaper than HDF5 point selections at that density.
+                slab = 131_072 // dim
+                if last - first > slab:
+                    stop = min(stop, int(np.searchsorted(unique, lo + first + slab)))
+                    last = int(unique[stop - 1] - lo) + 1
+                if last - first <= 64 * (stop - start):
+                    values = ds[first:last][unique[start:stop] - lo - first]
+                else:
+                    # Never allocate a dense slab for widely scattered IDs.
+                    stop = min(start + 512, end)
+                    values = ds[unique[start:stop] - lo]
             if integer and (np.any(values < 1) or np.any(values > np.iinfo(np.int64).max)):
                 raise ValueError("Invalid CFF owner ID")
             out[start:stop] = values
