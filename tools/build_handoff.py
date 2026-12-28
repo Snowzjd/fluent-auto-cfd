@@ -21,8 +21,10 @@ from pathlib import Path, PurePosixPath
 
 if __package__:
     from . import build_workflow_setup as setup
+    from .release_record import render_record
 else:
     import build_workflow_setup as setup
+    from release_record import render_record
 
 ROOT, VERSION = setup.ROOT, setup.VERSION
 BRANCH = "feature/skill-core"
@@ -154,7 +156,7 @@ def log_table(rows: str) -> tuple[bytes, int]:
 
 
 def render_landing(head: str, commits: int, count: int, report: dict) -> bytes:
-    page = (ROOT / "HANDOFF.html").read_text(encoding="utf-8")
+    page = (ROOT / "tools/handoff.html.in").read_text(encoding="utf-8")
     fields = {
         "VERSION": VERSION,
         "REV": head,
@@ -205,6 +207,12 @@ def verify(path: Path, *, sidecar: bool = True) -> dict:
         rows = list(csv.reader(io.StringIO(read("提交记录.csv").decode("utf-8-sig"))))
         if rows[-1][0] != report["source_commit"] or len(rows) - 1 != report["commits"]:
             raise ValueError("Commit metadata mismatch")
+        if read("开发记录.html") != render_record(read("开发记录.md"), read("提交记录.csv"), report):
+            raise ValueError("Development report and underlying records differ")
+        if read("开始使用.html") != render_landing(
+            report["source_commit"], len(rows) - 1, len(src) + 1, report
+        ):
+            raise ValueError("Handoff summary differs from source and validation")
         installer = read("Windows/" + setup.SETUP)
         kit_sha = manifest["Windows/" + setup.KIT]
         if not installer.startswith(b"MZ") or f"{VERSION}\n{kit_sha}\n".encode() not in installer:
@@ -256,6 +264,7 @@ def build(release: Path, validation: Path, out: Path) -> Path:
             "开始使用.html": landing,
             "使用说明.html": files["source/WORKFLOW.html"],
             "开发记录.md": files["source/DEVELOPMENT.md"],
+            "开发记录.html": render_record(files["source/DEVELOPMENT.md"], csv_log, report),
             "提交记录.csv": csv_log,
             "验证记录.json": json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False).encode()
             + b"\n",

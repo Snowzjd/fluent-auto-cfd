@@ -57,8 +57,10 @@ def test_handoff_links_are_local_and_versioned():
     for link in re.findall('href="([^"]+)"', text):
         assert "://" not in link and not link.startswith(("/", "\\", ".."))
         page, _, anchor = link.partition("#")
-        if anchor:
-            assert page == "使用说明.html" and f'id="{anchor}"' in guide
+        if anchor and page == "使用说明.html":
+            assert f'id="{anchor}"' in guide
+        elif anchor:
+            assert page == "开发记录.html" and anchor in {"history", "checks"}
         if page.startswith("source/"):
             assert (pack.ROOT / page[7:]).exists()
 
@@ -72,3 +74,44 @@ def test_history_keeps_utf8_and_quotes_formula_like_subjects():
         "2026-12-26T12:01:02+08:00",
         "'=1+1, 工作流",
     ]
+
+
+def test_readable_report_reconciles_totals_and_links_code_to_local_history():
+    commit = "7dfa9ae" + "0" * 33
+    notes = (pack.ROOT / "DEVELOPMENT.md").read_bytes()
+    csv_log, n = pack.log_table(f"{commit}\t2026-12-28T10:30:00+08:00\tTest <a> & <script>unsafe</script>")
+    validation = {
+        "version": pack.VERSION,
+        "source_commit": commit,
+        "commits": n,
+        "pytest": {
+            "passed": 11,
+            "skipped": 2,
+            "failed": 0,
+            "total": 13,
+            "按文件统计的跳过数": {"tests/test_x.py": 2},
+            "补测说明": "补测结果",
+            "跳过说明": "历史档案",
+        },
+        "parity": {
+            "tasks": 1,
+            "files": 4,
+            "by_extension": {".png": 4},
+            "口径": "全部文件",
+            "groups": {"图表": {"tasks": 1, "files": 4, "checks": ["<img>"]}},
+        },
+    }
+    page = pack.render_record(notes, csv_log, validation).decode()
+    assert "@@" not in page
+    assert "Test &lt;a&gt; &amp; &lt;script&gt;unsafe&lt;/script&gt;" in page
+    assert "&lt;img&gt;" in page and "<img>" not in page
+    assert 'href="#c-7dfa9ae"' in page and 'id="c-7dfa9ae"' in page
+    assert "git clone" in page and "SOURCE_DATE_EPOCH" in page
+    assert "fetch(" not in page and ".innerHTML" not in page
+    assert set(re.findall('href="#([^"]+)"', page)) <= set(re.findall('id="([^"]+)"', page))
+    validation["parity"]["files"] = 7
+    with pytest.raises(ValueError, match="totals"):
+        pack.render_record(notes, csv_log, validation)
+    validation["source_commit"] = "2" * 40
+    with pytest.raises(ValueError, match="history"):
+        pack.render_record(notes, csv_log, validation)

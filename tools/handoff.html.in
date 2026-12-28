@@ -59,9 +59,9 @@ python -I -B -S .\Skill\build_skill.py --install .\Skill\fluent-auto-cfd-@@VERSI
 <h2>完整源码与开发记录</h2>
 <dl>
 <dt><a href="source/">source 目录</a></dt><dd>@@FILES@@ 个受版本控制的文件，含源码、测试、构建工具、依赖清单、说明和许可。</dd>
-<dt><a href="开发记录.md">开发记录</a></dt><dd>各轮变更、设计取舍、适用范围、复现测试与重新打包方法。</dd>
-<dt><a href="提交记录.csv">提交记录</a></dt><dd>按时间顺序整理的 @@COMMITS@@ 次提交。<code>Git</code> 目录保存可离线还原的完整分支。</dd>
-<dt><a href="验证记录.json">验证记录</a></dt><dd>自动化测试、Windows 与 Python 两种入口的对照和保存场复核。详见<a href="source/fluent-auto-cfd/references/existing-case-validation.md">工程验证范围</a>。</dd>
+<dt><a href="开发记录.html">开发记录</a></dt><dd>各轮变更、设计取舍、适用范围、复现测试与重新打包方法。另附 <a href="开发记录.md">Markdown 原文</a>。</dd>
+<dt><a href="开发记录.html#history">提交记录</a></dt><dd>可检索的 @@COMMITS@@ 次提交，附 <a href="提交记录.csv">CSV 表格</a>。<code>Git</code> 目录保存可离线还原的完整分支。</dd>
+<dt><a href="开发记录.html#checks">验证记录</a></dt><dd>自动化测试、Windows 与 Python 两种入口的对照和保存场复核。另附 <a href="验证记录.json">JSON 明细</a>和<a href="source/fluent-auto-cfd/references/existing-case-validation.md">工程验证范围</a>。</dd>
 <dt><a href="SHA256SUMS.txt">SHA-256 清单</a></dt><dd>逐文件核对总包内容。根目录的使用说明、开发记录和 Skill 安装器都与源代码中的对应文件一致。</dd>
 </dl>
 <div class="evidence"><span><strong>@@PASSED@@</strong> 项测试通过</span><span><strong>@@SKIPPED@@</strong> 项跳过</span><span><strong>@@TASKS@@</strong> 组双入口对照</span><span><strong>@@ARTIFACTS@@</strong> 个输出文件一致</span></div>

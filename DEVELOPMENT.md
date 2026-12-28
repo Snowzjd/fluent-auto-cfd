@@ -64,6 +64,8 @@ $test = '..\env-test\Scripts\python.exe'
 python -m venv ..\env-build
 $py = '..\env-build\Scripts\python.exe'
 & $py -m pip install -r requirements-case-build.txt
+$env:SOURCE_DATE_EPOCH = '1798416000'
+$env:PYTHONHASHSEED = '0'
 & $py -B tools\build_case_portable.py ..\build051
 & $py -B tools\build_workflow_kit.py ..\build051\FluentAutoCFD-Workflow-0.5.1-portable-x64.zip ..\release051
 & $py -B tools\build_skill.py --out-dir ..\release051
@@ -74,7 +76,7 @@ git bundle create ..\release051\fluent-auto-cfd-0.5.1.bundle feature/skill-core
 git bundle verify ..\release051\fluent-auto-cfd-0.5.1.bundle
 ```
 
-重新构建后应对新制品运行测试、安装与对照，按随包 `验证记录.json` 的字段记录真实结果和 SHA-256。二进制编译环境和构建时间可能影响字节值。`tools/build_handoff.py` 会比对版本、提交、源码清单、安装包与本次验证记录，使用旧记录拼装不同制品会失败。
+上面的 `SOURCE_DATE_EPOCH` 取本次版本发布日期的 UTC 零点，`PYTHONHASHSEED` 用于稳定打包时标准库的收集顺序。两项仅用于构建，在新的运行终端无需设置。重新构建后应对新制品运行测试、安装与对照，按随包 `验证记录.json` 的字段记录真实结果和 SHA-256。二进制编译环境和构建时间可能影响字节值。`tools/build_handoff.py` 会比对版本、提交、源码清单、安装包与本次验证记录，使用旧记录拼装不同制品会失败。
 
 ```powershell
 & $py -B tools\build_handoff.py --release-dir ..\release051 --validation ..\validation.json --out-dir ..\delivery051

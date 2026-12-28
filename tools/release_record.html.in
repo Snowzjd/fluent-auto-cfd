@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<title>开发与验证记录 · Fluent Auto CFD @@VERSION@@</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#133042;--muted:#486675;--green:#006a5e;--line:#d7e3e6;--paper:#f3f7f8}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:1080px;margin:auto;padding:30px 25px 40px}
+a{color:var(--green);text-underline-offset:3px;font-weight:600}a:hover{color:#185db1}
+header,section{border-radius:12px;padding:26px 32px;background:white}
+header{background:var(--ink);color:white}header div{color:#a0e2ce;font-weight:650;letter-spacing:1.2px;font-size:13px}
+h1,h2,h3,p{margin:0}h1{font-size:30px;line-height:1.35;margin:8px 0}header p{color:#c7e1e7;font-size:14px;overflow-wrap:anywhere}
+nav{display:flex;gap:8px 22px;flex-wrap:wrap;margin:0 -4px;padding:15px 7px;background:var(--paper)}
+nav a{font-size:15px}
+h2{font-size:22px;line-height:1.5;margin-bottom:10px}h3{font-size:17px;margin:20px 0 6px}
+section{border:1px solid var(--line);margin-bottom:15px;scroll-margin-top:16px}
+ul,ol{margin:10px 0;padding-left:24px}li+li{margin-top:6px}p+p{margin-top:10px}
+strong{color:var(--green)}code{background:#eff4f5;padding:2px 4px;border-radius:3px;overflow-wrap:anywhere;font:14px/1.6 Consolas,monospace}
+pre{background:#eff4f5;padding:13px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+pre code{padding:0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--green);font-weight:650;background:#f8fbfb}
+tr:last-child td{border:0}tr:target{background:#deefe6}tr{scroll-margin-top:22px}
+.stages td:first-child{width:23%;font-weight:600}.stages td:nth-child(2){width:22%}
+.scroll{overflow-x:auto}.stages code{white-space:nowrap}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:600;color:var(--green)}
+details p,.checks{margin-top:10px}.checks code{white-space:nowrap;display:inline-block;margin:0 4px 6px 0}
+.types,.metrics{display:flex;flex-wrap:wrap;gap:6px 24px;color:var(--muted);font-size:15px;align-items:baseline}
+.metrics{margin:16px 0;background:#e6f5f0;padding:13px 18px;border-radius:6px}
+.metrics b{font-size:22px;color:var(--green)}
+.types{margin-top:12px;font-size:14px}.types b{color:var(--ink)}
+.search{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.search[hidden]{display:none}.search label{font-weight:600}
+.search input{font:inherit;padding:6px 10px;border:1px solid #abc1cc;border-radius:6px;flex:1;min-width:120px}
+.search output{color:var(--muted);font-size:14px}
+#history td:first-child{width:92px}#history td:nth-child(2){width:168px;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+#history td:nth-child(3){overflow-wrap:anywhere}#history details{margin-bottom:16px}
+footer{color:var(--muted);font-size:14px}footer a{display:inline-block;margin-right:12px}
+a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #d99216;outline-offset:2px}
+@media(max-width:700px){main{padding:12px}header,section{padding:18px}h1{font-size:24px}h2{font-size:19px}code{font-size:13px}th,td{padding-right:6px;font-size:14px}.stages{min-width:660px}#history table{min-width:555px}.search input{min-width:100%}}
+@media print{body,header{background:white;color:#123}header div,header p{color:#123}main{padding:0}nav,.search,footer{display:none}header,section{padding:8px;border:0}tr,li,pre{break-inside:avoid}h2,h3{break-after:avoid}#history tr[hidden]{display:table-row}.scroll{overflow:visible}#history table,.stages{min-width:0}}
+</style>
+</head>
+<body>
+<main>
+<header id="start">
+<div>FLUENT AUTO CFD &nbsp; / &nbsp; @@VERSION@@</div>
+<h1>独立工作流 · 开发与验证记录</h1>
+<p>feature/skill-core &nbsp; · &nbsp; @@HEAD@@</p>
+</header>
+<nav aria-label="页内导航"><a href="开始使用.html">← 返回首页</a><a href="#checks">测试结果</a><a href="#notes-2">变更脉络</a><a href="#notes-3">设计决策</a><a href="#notes-4">工程验证</a><a href="#build">复现方法</a><a href="#history">检索提交</a></nav>
+<section id="checks">
+<h2>本次交付的验证结果</h2>
+<div class="metrics">
+<span><b>@@PASSED@@</b> 项测试通过</span><span><b>@@SKIPPED@@</b> 项跳过</span>
+<span><b>@@TASKS@@</b> 组对照</span><span><b>@@FILES@@</b> 个输出文件一致</span>
+</div>
+@@TESTS@@
+</section>
+@@NOTES@@
+<section id="history">
+<h2>完整提交记录</h2>
+<div class="search" hidden><label for="filter">查找提交</label><input type="search" id="filter" autocomplete="off" placeholder="输入提交编号、日期或原文关键词，如 Excel"><output for="filter" id="result" aria-live="polite">@@COMMITS@@ 条</output></div>
+<div class="scroll"><table><thead><tr><th>提交</th><th>作者时间</th><th>提交说明原文</th></tr></thead>
+<tbody id="commits">@@HISTORY@@</tbody></table></div>
+</section>
+<footer><a href="#start">回到顶部</a><a href="开发记录.md">开发记录原文</a><a href="提交记录.csv">CSV 提交表</a><a href="验证记录.json">JSON 验证明细</a><a href="使用说明.html">使用说明</a></footer>
+</main>
+<script>
+(() => {
+  const field=document.getElementById('filter');
+  const rows=Array.from(document.getElementById('commits').rows);
+  const result=document.getElementById('result');
+  const values=rows.map(row=>(row.dataset.id+' '+row.textContent).toLowerCase());
+  function show(){
+    const words=field.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    let count=0;
+    rows.forEach((row,i)=>{
+      row.hidden=!words.every(word=>values[i].includes(word));
+      if(!row.hidden) count++;
+    });
+    result.textContent=count+' / '+rows.length+' 条';
+  }
+  field.parentElement.hidden=false;
+  field.addEventListener('input',show);
+  function reveal(){
+    if(!/^#c-[a-f0-9]{7}$/.test(location.hash)) return;
+    const row=document.getElementById(location.hash.slice(1));
+    if(row && row.hidden){ field.value='';show();row.scrollIntoView(); }
+  }
+  window.addEventListener('hashchange',reveal);
+  show();reveal();
+})();
+</script>
+</body>
+</html>
